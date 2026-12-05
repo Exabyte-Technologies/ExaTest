@@ -1,3 +1,4 @@
+from . import recovery
 from datetime import timedelta
 from unittest.mock import patch
 from uuid import uuid4
@@ -55,7 +56,7 @@ class ProctorTests(TestCase):
         self.assertEqual(self.post(f"/attempts/{a['id']}/save", {"revision": 0}).status_code, 200)
         self.client = APIClient()
         self.assertEqual(self.enter(mode="name").status_code, 403)
-        recovered = self.post(f"/deliveries/{self.delivery.pk}/recover", {"recovery_code": a["recovery_code"]})
+        recovered = self.post(f"/deliveries/{self.delivery.pk}/recover", {"recovery_code": recovery.code(Attempt.objects.get(pk=a["id"]))})
         self.assertEqual(recovered.data["id"], a["id"])
         self.assertEqual(self.command("open_entry").status_code, 200)
         self.assertEqual(self.enter(mode="name").status_code, 201)
@@ -204,12 +205,12 @@ class ProctorTests(TestCase):
         self.assertEqual(ProctorEvent.objects.filter(kind="student_message").count(), 1)
         self.assertEqual(self.command("teacher_message", attempt_id=a["id"], text="Private reply").status_code, 200)
         self.assertEqual(
-            {m["text"] for m in self.live(a).data["messages"]},
+            {m["text"] for m in self.live(a).data["chat"]["items"]},
             {"Class notice", "Private question", "Private reply"}
         )
-        self.assertEqual([m["text"] for m in self.live(b, second).data["messages"]], ["Class notice"])
+        self.assertEqual([m["text"] for m in self.live(b, second).data["chat"]["items"]], ["Class notice"])
         monitor = self.teacher.get(f"/api/v1/deliveries/{self.delivery.pk}/proctor", {"attempt": a["id"]})
-        self.assertEqual(len(monitor.data["conversation"]), 2)
+        self.assertEqual(len(monitor.data["conversation"]["items"]), 2)
         self.assertTrue(all(a["last_contact"] for a in monitor.data["attempts"]))
 
     def test_seb_lobby_and_live_controls_in_both_verification_modes(self):
@@ -281,7 +282,7 @@ class ProctorTests(TestCase):
         path = launch.data["config_url"].split("exam.example.com", 1)[1]
         self.assertEqual(self.client.get(path).status_code, 200)
         resp = self.post(f"/deliveries/{self.delivery.pk}/recover", {
-            "recovery_code": a["recovery_code"], "seb": self.proof(),
+            "recovery_code": recovery.code(Attempt.objects.get(pk=a["id"])), "seb": self.proof(),
         })
         self.assertEqual(resp.data["id"], a["id"])
 

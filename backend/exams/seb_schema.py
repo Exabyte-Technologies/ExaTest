@@ -233,6 +233,7 @@ option(
 )
 
 PROTECTED = {
+    "startURLAppendQueryParameter",
     "startURL",
     "quitURL",
     "sebConfigPurpose",

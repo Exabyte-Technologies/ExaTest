@@ -163,5 +163,55 @@
       "automatic_and_strict_api_proofs": true
     },
     "native_seb": "No native client was installed on the local test host."
+  },
+  "chat_recovery_adaptive_refresh": {
+    "date": "2026-12-05",
+    "backend": {
+      "postgresql_tests": 92,
+      "postgresql_passed": true,
+      "sqlite_tests": 92,
+      "sqlite_skipped_postgresql_concurrency": 2,
+      "migration_drift": false
+    },
+    "frontend": {
+      "tests": 29,
+      "passed": true,
+      "typescript_and_production_build": true
+    },
+    "http_smoke": {
+      "seven_question_types": true,
+      "automatic_and_strict_synthetic_seb_proofs": true
+    },
+    "load_test": {
+      "students": 200,
+      "quiet_refreshes": 600,
+      "previous_quiet_refreshes": 3000,
+      "quiet_refresh_reduction": 0.8,
+      "acknowledged_saves": 1200,
+      "verified_submissions": 200,
+      "autosave_p95_seconds": 0.12821270900894888,
+      "max_control_detection_seconds": {
+        "start": 9.96292804699624,
+        "pause_class": 8.076934962999076,
+        "resume_class": 5.0121557090024
+      }
+    },
+    "load_environment": "Isolated local Docker PostgreSQL/Gunicorn instance through Caddy over HTTP; fictional seeded accounts. Not public HTTPS capacity.",
+    "browser": "Chrome on macOS: separate local teacher/student hostnames; announcements auto-open, private replies, raised hands, search, deletion, unified start, pause/resume draft retention, keyboard move/resize, review navigation, submission policy, confirmation, one-time recovery takeover, post-submit code/QR and console email.",
+    "browser_refresh_observation": {
+      "first_entry_request": "11:38:41 UTC",
+      "last_observed_refresh": "11:40:31 UTC",
+      "live_refresh_requests": 14,
+      "subsequent_delivery_metadata_polls": 0,
+      "normal_gaps_seconds": [
+        8,
+        9
+      ]
+    },
+    "limitations": [
+      "No native SEB client installed, and no Windows or iPad device available.",
+      "QR launch forwarding and kiosk enforcement require native device acceptance.",
+      "Local email backend writes to console; SMTP delivery was not exercised."
+    ]
   }
 }

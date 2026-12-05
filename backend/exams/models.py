@@ -104,6 +104,7 @@ class Delivery(models.Model):
     released = models.BooleanField(default=False)
     show_answers = models.BooleanField(default=False)
     closed = models.BooleanField(default=False)
+    allow_early_submission = models.BooleanField(default=True)
     start_mode = models.CharField(
         max_length=12, default="independent",
         choices=[("independent", "Independent"), ("unified", "Unified")],
@@ -174,6 +175,7 @@ class ProctorEvent(models.Model):
     request_id = models.UUIDField()
     kind = models.CharField(max_length=24)
     payload = models.JSONField(default=dict)
+    deleted_at = models.DateTimeField(null=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -202,3 +204,10 @@ class RateBucket(models.Model):
     key = models.CharField(max_length=100, primary_key=True)
     started_at = models.DateTimeField()
     count = models.PositiveIntegerField(default=0)
+
+
+class RecoveryTicket(models.Model):
+    attempt = models.ForeignKey(Attempt, on_delete=models.CASCADE)
+    digest = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField()
+    consumed_at = models.DateTimeField(null=True)

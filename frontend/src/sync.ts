@@ -52,5 +52,5 @@ export function applyLiveState(current: Attempt, live: LiveAttempt): Attempt {
 export function canEditAttempt(attempt: Attempt, contactAgeMs: number): boolean {
   return attempt.status === "running" &&
     (!attempt.live_state || attempt.live_state === "running") &&
-    attempt.questions.length > 0 && !attempt.blocked && contactAgeMs < 6000;
+    attempt.questions.length > 0 && !attempt.blocked && contactAgeMs < 20000;
 }

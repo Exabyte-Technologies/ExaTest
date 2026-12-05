@@ -1,4 +1,7 @@
-import { StudentAssistance, TeacherProctor } from "./Proctor";
+import { ReceiptRecovery } from "./ReceiptRecovery";
+import { StudentChat } from "./Chat";
+import { createRefreshLoop, mergeMessages, refreshInterval } from "./adaptive";
+import { TeacherProctor, type LiveStudent } from "./Proctor";
 import type { LiveAttempt } from "./types";
 import { applyLiveState, canEditAttempt } from "./sync";
 import { copyJSON, newId, detectFlexGap } from "./compatibility";
@@ -172,21 +175,39 @@ function PageHeader({
 function useResource<T>(path: string, poll = 0) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState("");
-  const reload = useCallback(async () => {
-    try {
-      setData(await api<T>(path));
-      setError("");
-    } catch (e) {
-      setError(errorText(e));
-    }
+  const flight = React.useRef<Promise<void> | null>(null);
+  const requestPath = React.useRef(path);
+  if (requestPath.current !== path) { requestPath.current = path; flight.current = null; }
+  const reload = useCallback(() => {
+    if (flight.current) return flight.current;
+    const request = (async () => {
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 10000);
+      try {
+        const result = await api<T>(path, undefined, undefined, controller.signal);
+        if (requestPath.current === path) { setData(result); setError(""); }
+      } catch (e) { if (requestPath.current === path) setError(errorText(e)); throw e; }
+      finally { window.clearTimeout(timeout); }
+    })();
+    flight.current = request;
+    void request.finally(() => { if (flight.current === request) flight.current = null; }).catch(() => {});
+    return request;
   }, [path]);
   useEffect(() => {
+    if (poll < 0) return;
     setData(null);
-    void reload();
-    if (poll) {
-      const t = setInterval(() => void reload(), poll);
-      return () => clearInterval(t);
-    }
+    const loop = createRefreshLoop({ run: reload, interval: () => poll,
+      active: () => !document.hidden && navigator.onLine });
+    const wake = () => { if (poll) loop.wake(); };
+    if (poll) loop.wake();
+    else void reload().catch(() => {});
+    window.addEventListener("online", wake);
+    document.addEventListener("visibilitychange", wake);
+    return () => {
+      loop.stop();
+      window.removeEventListener("online", wake);
+      document.removeEventListener("visibilitychange", wake);
+    };
   }, [reload, poll]);
   return { data, setData, error, reload };
 }
@@ -666,7 +687,7 @@ function TestList() {
       {error ? (
         <>
           <Notice>{error}</Notice>
-          <button type="button" onClick={() => void reload()}>
+          <button type="button" onClick={() => void reload().catch(() => {})}>
             Try again
           </button>
         </>
@@ -929,6 +950,9 @@ function TestEditor() {
   );
   const [draft, setDraft] = useState<TestRecord | null>(null);
   const [index, setIndex] = useState(0);
+  const [progress, setProgress] = useState<Record<string, LiveStudent>>({});
+  const updateProgress = useCallback((attempts: LiveStudent[]) =>
+    setProgress(Object.fromEntries(attempts.map((a) => [a.id, a]))), []);
   const [tab, setTab] = useSearchParams();
   const [saved, setSaved] = useState("");
   const [err, setErr] = useState("");
@@ -1679,7 +1703,7 @@ function RosterList() {
           Passwords can be printed or exported when generated. Later, a teacher
           with manage access can reset them.
         </p>
-        <button type="button" onClick={() => void reload()}>
+        <button type="button" onClick={() => void reload().catch(() => {})}>
           Refresh rosters
         </button>
       </aside>
@@ -1695,6 +1719,9 @@ function RosterDetail() {
     username: string;
     password: string;
   } | null>(null);
+  const [progress, setProgress] = useState<Record<string, LiveStudent>>({});
+  const updateProgress = useCallback((attempts: LiveStudent[]) =>
+    setProgress(Object.fromEntries(attempts.map((a) => [a.id, a]))), []);
   const [tab, setTab] = useSearchParams();
   const [err, setErr] = useState("");
   if (error) return <Notice>{error}</Notice>;
@@ -2267,7 +2294,10 @@ function DeliveryMonitor() {
   const { data, error, reload } = useResource<{
     delivery: Delivery;
     attempts: Attempt[];
-  }>("/deliveries/" + id + "/monitor", 10000);
+  }>("/deliveries/" + id + "/monitor", 0);
+  const [progress, setProgress] = useState<Record<string, LiveStudent>>({});
+  const updateProgress = useCallback((attempts: LiveStudent[]) =>
+    setProgress(Object.fromEntries(attempts.map((a) => [a.id, a]))), []);
   const [tab, setTab] = useSearchParams();
   const [err, setErr] = useState("");
   const [selected, setSelected] = useState<Attempt | null>(null);
@@ -2399,7 +2429,7 @@ function DeliveryMonitor() {
       </div>
       {current === "progress" ? (
         <>
-          {!selected && <TeacherProctor key={d.id} delivery={d} onChange={reload} />}
+          {!selected && <TeacherProctor key={d.id} delivery={d} onChange={reload} onProgress={updateProgress} />}
           {!d.ready && (
             <Notice kind="info">
               Finish Strict verification setup before sharing this delivery with
@@ -2543,10 +2573,10 @@ function DeliveryMonitor() {
                             : a.live_state === "waiting" ? "Waiting"
                             : a.live_state === "paused" ? "Paused"
                             : a.live_state === "not_started" ? "Did not start"
-                            : `${Object.values(a.answers).filter((v) => (Array.isArray(v) ? v.length : !!v.trim())).length} / ${d.question_count} answered`}
+                            : `${progress[a.id]?.answered_count ?? Object.values(a.answers).filter((v) => (Array.isArray(v) ? v.length : !!v.trim())).length} / ${d.question_count} answered`}
                       </span>
                     </td>
-                    <td data-label="Last saved">{formatDate(a.last_seen)}</td>
+                    <td data-label="Last saved">{formatDate(progress[a.id]?.last_seen || a.last_seen)}</td>
                     <td data-label="Marks">
                       {a.status === "submitted"
                         ? `${a.score} / ${a.total}${a.grading_complete ? "" : " (needs grading)"}`
@@ -2825,7 +2855,7 @@ function Help() {
           </p>
           <h2>Recovery and grading</h2>
           <p>
-            Students should copy their recovery code before starting. It can
+            Recovery codes are available after submission. Your proctor can
             move an attempt to another session, closing access from the previous
             session.
           </p>
@@ -2876,6 +2906,7 @@ function StudentFrame({
 }
 function Join() {
   const { id } = useParams();
+  const [ticket] = useState(() => new URLSearchParams(location.hash.slice(1)).get("recovery_ticket") || "");
   const { data: d, error } = useResource<Delivery>("/deliveries/" + id);
   const [launch, setLaunch] = useState<{
     config_url: string;
@@ -2889,7 +2920,7 @@ function Join() {
     if (!d.seb_required) return;
     api<{ config_url: string; seb_url: string }>(
       "/deliveries/" + id + "/launch",
-      {},
+      ticket ? { recovery_ticket: ticket } : {},
     )
       .then((r) => {
         setLaunch(r);
@@ -2934,6 +2965,8 @@ function Join() {
                   </dd>
                 </div>
               </dl>
+              {ticket && <p>Recovery ticket <code className="recovery-value">{ticket}</code>
+                Keep this one-time ticket if your SEB client asks you to recover manually.</p>}
               {d.seb_required ? (
                 <>
                   <p>
@@ -2955,7 +2988,7 @@ function Join() {
                       onClick={async () => {
                         try {
                           setLaunch(
-                            await api("/deliveries/" + id + "/launch", {}),
+                            await api("/deliveries/" + id + "/launch", ticket ? { recovery_ticket: ticket } : {}),
                           );
                           setErr("");
                         } catch (e) {
@@ -2978,7 +3011,7 @@ function Join() {
                   </p>
                 </>
               ) : (
-                <Link className="button primary" to={"/take/" + id}>
+                <Link className="button primary" to={"/take/" + id + (ticket ? "?recovery_ticket=" + encodeURIComponent(ticket) : "")}>
                   Continue to student entry
                 </Link>
               )}
@@ -2994,8 +3027,10 @@ function Join() {
 }
 function StudentEntry() {
   const { id } = useParams();
-  const { data: d, error } = useResource<Delivery>("/deliveries/" + id, 2000);
+  const recoveryTicket = React.useRef(new URLSearchParams(location.search).get("recovery_ticket") || "");
+
   const [attempt, setAttempt] = useState<Attempt | null>(null);
+  const { data: d, error } = useResource<Delivery>("/deliveries/" + id, attempt ? -1 : 10000);
   const [mode, setMode] = useState("");
   const [first, setFirst] = useState("");
   const [last, setLast] = useState("");
@@ -3013,18 +3048,24 @@ function StudentEntry() {
       aid = sessionStorage.getItem("exatest-attempt-" + id);
     } catch {
       setErr(
-        "Session storage is unavailable. Keep your recovery code to resume later.",
+        "Session storage is unavailable. Ask your proctor for a recovery QR if you need to rejoin.",
       );
     }
-    if (!aid) {
+    if (!aid && !recoveryTicket.current) {
       setResuming(false);
       return;
     }
     let active = true;
     sebProof(id)
-      .then((seb) => api<Attempt>("/attempts/" + aid + "/read", { seb }))
+      .then((seb) => recoveryTicket.current
+        ? api<Attempt>("/deliveries/" + id + "/redeem", { ticket: recoveryTicket.current, seb })
+        : api<Attempt>("/attempts/" + aid + "/read", { seb }))
       .then((a) => {
-        if (active) setAttempt(a);
+        if (active) {
+          recoveryTicket.current = "";
+          try { sessionStorage.setItem("exatest-attempt-" + id, a.id); } catch {}
+          setAttempt(a);
+        }
       })
       .catch((e) => {
         if (active) setErr(errorText(e));
@@ -3043,7 +3084,7 @@ function StudentEntry() {
     try {
       sessionStorage.setItem("exatest-attempt-" + id, a.id);
     } catch {
-      setErr("Session storage is unavailable. Save your recovery code.");
+      setErr("Session storage is unavailable. Your proctor can help you recover this attempt.");
     }
     setAttempt(a);
   };
@@ -3082,13 +3123,13 @@ function StudentEntry() {
                   label="Recover attempt"
                   submit={async () => {
                     const a = await api<Attempt>(
-                      "/deliveries/" + id + "/recover",
-                      { recovery_code: recovery, seb: await sebProof(id!) },
+                      "/deliveries/" + id + (recovery.includes(".") ? "/recover" : "/redeem"),
+                      { recovery_code: recovery, ticket: recovery, seb: await sebProof(id!) },
                     );
                     accept(a);
                   }}
                 >
-                  <Field label="Full recovery code">
+                  <Field label="Recovery code or one-time ticket">
                     <textarea
                       rows={3}
                       value={recovery}
@@ -3207,8 +3248,9 @@ function StudentEntry() {
                     <div className="entry-instructions">
                       <Clock size={19} />
                       <p>
-                        You have {d.duration_minutes} minutes. Your timer starts
-                        when your attempt is created. Unfinished work resumes
+                        You have {d.duration_minutes} minutes. {d.start_mode === "unified"
+                          ? "Your proctor starts the exam for everyone."
+                          : "Your timer starts when your attempt is created."} Unfinished work resumes
                         with its original deadline.
                       </p>
                     </div>
@@ -3344,9 +3386,9 @@ function ExamRunner({
   const dirtyRef = React.useRef(false);
   const busy = React.useRef(false);
   const [remaining, setRemaining] = useState(0);
+  const [review, setReview] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [recovery, setRecovery] = useState(initial.recovery_code || "");
   const [conflict, setConflict] = useState<Pending | null>(null);
   const clockOffset = React.useRef(
     new Date(initial.server_time).getTime() - Date.now(),
@@ -3355,6 +3397,7 @@ function ExamRunner({
   const lastLiveContact = React.useRef(Date.now());
   const [disconnected, setDisconnected] = useState(false);
   const [liveError, setLiveError] = useState("");
+  const expiryPoll = React.useRef(0);
   const canAnswer = () => canEditAttempt(ref.current, Date.now() - lastLiveContact.current);
   const persist = (next: Attempt) => {
     void set(key, {
@@ -3414,6 +3457,7 @@ function ExamRunner({
           {
             revision: snapshot.revision,
             control_revision: snapshot.control_revision || 0,
+            after: ref.current.chat?.cursor,
             answers: snapshot.answers,
             flags: snapshot.flags,
             seb: await sebProof(snapshot.delivery_id),
@@ -3422,7 +3466,7 @@ function ExamRunner({
         clockOffset.current =
           new Date(result.server_time).getTime() - Date.now();
         const merged = mergeAcknowledgement(ref.current, snapshot, result);
-        const next = { ...merged.attempt, messages: ref.current.messages };
+        const next = { ...merged.attempt, chat: result.chat ? { ...result.chat, older_before: ref.current.chat?.older_before ?? result.chat.older_before } : ref.current.chat, messages: mergeMessages(ref.current.messages || [], result.chat?.items || []) };
         replace(next);
         lastLiveContact.current = Date.now();
         dirtyRef.current = merged.dirty;
@@ -3495,10 +3539,17 @@ function ExamRunner({
     try {
       const seb = await sebProof(snapshot.delivery_id);
       const live = await api<LiveAttempt>(
-        path + (assistance ? "/assistance" : "/live"),
-        { ...assistance, seb }, undefined, signal,
+        path + (assistance?.action ? "/assistance" : "/live"),
+        { ...assistance, seb,
+          after: assistance?.before ? undefined : ref.current.chat?.cursor,
+        }, undefined, signal,
       );
       if (signal?.aborted) return;
+      live.messages = mergeMessages(ref.current.messages || [], live.chat?.items || []);
+      if (live.chat && ref.current.chat) live.chat = { ...live.chat,
+        cursor: assistance?.before ? ref.current.chat.cursor : live.chat.cursor,
+        older_before: assistance?.before ? live.chat.older_before : ref.current.chat.older_before,
+      };
       clockOffset.current = Date.parse(live.server_time) - Date.now();
       lastLiveContact.current = Date.now();
       setDisconnected(false);
@@ -3521,6 +3572,7 @@ function ExamRunner({
         replace({
           ...latest,
           messages: live.messages,
+          chat: live.chat,
           ...(sameRevision ? { answers: local.answers, flags: local.flags } : {}),
         });
       } else {
@@ -3543,19 +3595,29 @@ function ExamRunner({
     let stopped = false;
     let timer: number;
     let controller: AbortController | undefined;
+    let first = true;
     const poll = () => {
-      if (stopped || controller || !["waiting", "running"].includes(ref.current.status)) return;
+      if (stopped || controller || document.hidden || !navigator.onLine ||
+        !["waiting", "running"].includes(ref.current.status)) return;
+      const wait = refreshInterval(ref.current.live_state || ref.current.status);
+      if (!first && Date.now() - lastLiveContact.current < wait - 500) {
+        timer = window.setTimeout(poll, wait - (Date.now() - lastLiveContact.current));
+        return;
+      }
+      first = false;
       window.clearTimeout(timer);
       controller = new AbortController();
       const timeout = window.setTimeout(() => controller?.abort(), 4500);
       void refreshLive(controller.signal).finally(() => {
         window.clearTimeout(timeout);
         controller = undefined;
-        if (!stopped) timer = window.setTimeout(poll, 2000);
+        if (!stopped) timer = window.setTimeout(poll,
+          Math.min(60000, refreshInterval(ref.current.live_state || ref.current.status) *
+            (Date.now() - lastLiveContact.current > 20000 ? 3 : 1)) + Math.random() * 500);
       });
     };
-    const reconnect = () => poll();
-    const visibility = () => { if (!document.hidden) poll(); };
+    const reconnect = () => { lastLiveContact.current = 0; poll(); };
+    const visibility = () => { if (!document.hidden) reconnect(); };
     poll();
     // Stagger autosave from status polls so a slow heartbeat does not starve writes.
     const saves = window.setInterval(() => {
@@ -3579,12 +3641,17 @@ function ExamRunner({
       const seconds = current.live_state === "paused" ? (current.remaining_seconds || 0) :
         current.deadline ? (Date.parse(current.deadline) - Date.now() - clockOffset.current) / 1000 : 0;
       setRemaining(Math.max(0, Math.ceil(seconds)));
-      setDisconnected(Date.now() - lastLiveContact.current >= 6000);
+      setDisconnected(Date.now() - lastLiveContact.current >= 20000);
+      if (seconds <= 0 && current.status === "running" && current.live_state === "running" &&
+        !document.hidden && navigator.onLine && !busy.current && Date.now() - expiryPoll.current > 8000) {
+        expiryPoll.current = Date.now();
+        void refreshLive();
+      }
     }
     tick();
     const timer = window.setInterval(tick, 250);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [refreshLive]);
   useEffect(() => {
     const fn = (e: BeforeUnloadEvent) => {
       if (dirtyRef.current) {
@@ -3601,27 +3668,11 @@ function ExamRunner({
         <Loading />
       </StudentFrame>
     );
-  const assistance = <StudentAssistance
+  const assistance = <StudentChat
     live={{ hand_raised_at: a.hand_raised_at || null, messages: a.messages }}
     send={(body) => refreshLive(undefined, body)}
+    older={a.chat?.older_before ? () => refreshLive(undefined, { before: a.chat!.older_before }) : undefined}
   />;
-  const recoveryBanner = recovery && (
-    <section className="recovery-banner">
-      <div>
-        <strong>Keep your recovery code</strong>
-        <p>Use this code if you need to reopen this attempt.</p>
-        <code>{recovery}</code>
-      </div>
-      <button type="button" onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(recovery);
-        } catch {
-          setErr("Select and copy the recovery code manually.");
-        }
-      }}>Copy code</button>
-      <button type="button" onClick={() => setRecovery("")}>Dismiss</button>
-    </section>
-  );
   if (!canAnswer() || disconnected) {
     const heading = a.status === "not_started" ? "The exam closed before you started"
       : a.blocked ? "Ask your proctor for assistance"
@@ -3630,6 +3681,7 @@ function ExamRunner({
       : "Waiting for the proctor";
     return (
       <StudentFrame title={a.title} detail={a.first_name + " " + a.last_name}>
+        {!a.blocked && assistance}
         <section className="student-entry" aria-labelledby="hold-title">
           <h1 id="hold-title" aria-live="polite">{heading}</h1>
           {a.status === "not_started" ? (
@@ -3643,9 +3695,7 @@ function ExamRunner({
               : a.live_state === "paused" ? "Your timer is paused. The exam will reopen when the proctor resumes it."
               : "Your questions and timer will appear when the proctor starts the exam."}</p>
             {a.live_state === "paused" && <p>{Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")} remaining</p>}
-            {recoveryBanner}
             {err && <Notice>{err}</Notice>}
-            {!a.blocked && assistance}
           </>}
         </section>
       </StudentFrame>
@@ -3701,7 +3751,6 @@ function ExamRunner({
         </>
       }
     >
-      {recoveryBanner}
       {assistance}
       {err && (
         <Notice>
@@ -3755,6 +3804,28 @@ function ExamRunner({
           </button>
         </section>
       )}
+      {review ? (
+        <section className="exam-review">
+          <h1>Check your work</h1>
+          <p>{answered} of {a.questions.length} answered · {a.flags.length} flagged</p>
+          <ol>{a.questions.map((item, i) => {
+            const response = a.answers[item.id];
+            const done = Array.isArray(response) ? response.length > 0 : !!response?.trim();
+            return <li key={item.id}>
+              <button type="button" onClick={() => { setIndex(i); setReview(false); }}>
+                Question {i + 1} · {done ? "Answered" : "Unanswered"}{a.flags.includes(item.id) ? " · Flagged" : ""}
+              </button>
+              <p>{item.prompt}</p>
+            </li>;
+          })}</ol>
+          {a.allow_early_submission === false && <p>Submission is automatic when your exam time ends. You can keep checking your answers.</p>}
+          <div className="actions">
+            <button type="button" onClick={() => setReview(false)}>Back</button>
+            <button type="button" disabled={a.allow_early_submission === false || submitting || !!conflict}
+              onClick={() => setConfirm(true)}>Submit</button>
+          </div>
+        </section>
+      ) : (
       <div className="exam-grid">
         <aside className="exam-rail">
           <h2>Your progress</h2>
@@ -3792,7 +3863,7 @@ function ExamRunner({
           <p className="muted">
             Flag a question to return to it before submitting.
           </p>
-          <button type="button" onClick={() => setConfirm(true)}>
+          <button type="button" onClick={() => setReview(true)}>
             <ClipboardCheck size={17} />
             Review & submit
           </button>
@@ -3843,7 +3914,7 @@ function ExamRunner({
               <button
                 type="button"
                 className="primary"
-                onClick={() => setConfirm(true)}
+                onClick={() => setReview(true)}
               >
                 Review & submit
               </button>
@@ -3851,6 +3922,7 @@ function ExamRunner({
           </div>
         </section>
       </div>
+      )}
       {confirm && (
         <section className="submission-panel" aria-label="Review submission">
           <h2>Ready to hand it in?</h2>
@@ -3868,7 +3940,7 @@ function ExamRunner({
             <button
               type="button"
               className="primary"
-              disabled={busy.current || !!conflict || remaining === 0}
+              disabled={busy.current || !!conflict || remaining === 0 || a.allow_early_submission === false}
               onClick={() => void save(true)}
             >
               Submit test
@@ -3920,6 +3992,7 @@ function Receipt({ initial }: { initial: Attempt }) {
           </div>
         </dl>
         {error && <Notice>{error}</Notice>}
+        <ReceiptRecovery attempt={a} />
         {unsent && (
           <Notice>
             Some changes did not reach the server before submission. Your device

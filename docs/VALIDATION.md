@@ -52,3 +52,15 @@ WebKit compatibility work adds a Safari 12/ES2018 build target, secure UUID and 
 In a local seeded installation, create a Unified start delivery and open Live progress and its test in separate teacher and student browser sessions. Check that the lobby displays no questions, the class starts together, and starting closes admission while existing students can recover. Switch between class and individual pauses, check the frozen timer and retained answers, and exercise class extensions, announcements, hand requests, and private replies. Repeat admission and pause checks under each SEB verification mode.
 
 Run `python3 tools/proctor_load_test.py http://localhost:8081 --students 200` against a seeded, disposable installation. The saved results include control detection latency, p95 autosave latency, acknowledgements and verified submissions. The test creates a disposable delivery and writes fictional attempts.
+
+
+## Chat, recovery and adaptive refresh — 2026-12-05
+
+- All 92 backend tests passed on PostgreSQL, including both concurrency checks. SQLite passed with the two PostgreSQL-only checks skipped. Migration drift check reports no changes.
+- All 29 frontend tests passed, including scheduler fake-clock checks for a quiet minute, overlapping requests, hidden-page suspension, action postponement and failure backoff. TypeScript and production build passed.
+- HTTP smoke checks passed for all seven implemented question types and both Automatic and Strict synthetic SEB proofs.
+- The updated 200-student local HTTP/proxy workload made 600 quiet refreshes against a 3,000-request two-second baseline: an 80% reduction. It verified 1,200 acknowledged saves and 200 submissions; save p95 was 0.128 seconds. Maximum observed start/pause/resume detection times were 9.963/8.077/5.012 seconds. This matches the deliberate slower refresh tradeoff. This is local Docker capacity evidence, not public HTTPS or native-client acceptance.
+- Chrome browser checks covered auto-opening announcement/private tabs, student help and raised hands, teacher search and private replies, announcement deletion, unified start, pause/resume with retained chat draft, keyboard moving/resizing, review navigation, server-backed early-submission policy, confirmation, recovery takeover preserving saved answers/flags, and post-submission code/QR/email controls. Email used DEBUG console output, not a real recipient.
+- Actual browser server logs showed 14 status refreshes from 11:38:41 to 11:40:31 UTC, separated by about 8–9 seconds, and no delivery-metadata polling after entry. The entry timer is stopped while the attempt component runs.
+
+The new behavior and recovery contracts are documented in [Chat, submission and recovery](CHAT-PROCTORING.md). Native SEB apps and physical camera scanning remain unverified. SMTP delivery requires configured infrastructure.

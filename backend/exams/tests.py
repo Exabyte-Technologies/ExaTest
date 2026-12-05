@@ -1,3 +1,4 @@
+from . import recovery
 import base64, gzip, hashlib, json, plistlib, uuid
 from datetime import timedelta
 from unittest.mock import patch
@@ -356,7 +357,7 @@ class PlatformTests(TestCase):
         self.client = APIClient()
         r = self.post(
             f"/deliveries/{self.delivery.pk}/recover",
-            {"recovery_code": a["recovery_code"]},
+            {"recovery_code": recovery.code(Attempt.objects.get(pk=a["id"]))},
         )
         self.assertEqual(r.status_code, 200)
         self.assertEqual(
@@ -619,7 +620,7 @@ class PlatformTests(TestCase):
         self.client = APIClient()
         r = self.post(
             f"/deliveries/{self.delivery.pk}/recover",
-            {"recovery_code": a["recovery_code"]},
+            {"recovery_code": recovery.code(Attempt.objects.get(pk=a["id"]))},
         )
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.data["status"], "submitted")

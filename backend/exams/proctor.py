@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from django.db.models import Q
+from django.db.models import Q, Max
 from rest_framework.exceptions import ValidationError
 
 from .domain import finish
@@ -89,6 +89,7 @@ def state(attempt):
 
 def live_state(attempt, now):
     return {
+        "allow_early_submission": attempt.delivery.allow_early_submission,
         "status": attempt.status,
         "live_state": state(attempt),
         "control_revision": attempt.control_revision,
@@ -117,12 +118,43 @@ def remember(delivery, attempt, request_id, kind, payload):
     return created
 
 
-def messages(delivery, attempt=None, *, broadcasts=True):
+def message_page(delivery, attempt=None, *, broadcasts=True, after=None, before=None):
     audience = Q(attempt_id=attempt.pk, kind__in=MESSAGE_KINDS[1:]) if attempt else Q(pk__in=[])
     if broadcasts:
         audience |= Q(attempt__isnull=True, kind="announce")
-    rows = ProctorEvent.objects.filter(audience, delivery=delivery).order_by("-id")[:30]
-    return [
-        {"id": row.pk, "kind": row.kind, "text": row.payload["text"], "created_at": row.created_at}
-        for row in reversed(rows)
-    ]
+    cursor = ProctorEvent.objects.filter(delivery=delivery).aggregate(value=Max("pk"))["value"] or 0
+    rows = ProctorEvent.objects.filter(audience, delivery=delivery, pk__lte=cursor)
+    if after is not None and before is None:
+        # Page through changes in event order, including deletion events. Advancing
+        # only to the last examined event prevents bursts from skipping messages.
+        changes = ProctorEvent.objects.filter(
+            audience | (Q(kind="delete_announcement") if broadcasts else Q(pk__in=[])),
+            delivery=delivery, pk__gt=after, pk__lte=cursor,
+        ).order_by("pk")
+        changes = list(changes[:51])
+        if len(changes) > 50:
+            cursor = changes[49].pk
+        changes = changes[:50]
+        ids = [event.payload["message_id"] if event.kind == "delete_announcement" else event.pk
+               for event in changes]
+        rows = list(rows.filter(pk__in=ids).order_by("-pk"))
+        more = False
+    else:
+        if before is not None:
+            rows = rows.filter(pk__lt=before)
+        rows = list(rows.order_by("-id")[:51])
+        more = len(rows) > 50
+        rows = rows[:50]
+    return {
+        "items": [
+            {"id": row.pk, "kind": row.kind, "text": "" if row.deleted_at else row.payload["text"],
+             "deleted": row.deleted_at is not None, "created_at": row.created_at}
+            for row in reversed(rows)
+        ],
+        "older_before": rows[-1].pk if more else None,
+        "cursor": cursor,
+    }
+
+
+def messages(delivery, attempt=None, *, broadcasts=True):
+    return message_page(delivery, attempt, broadcasts=broadcasts)["items"]

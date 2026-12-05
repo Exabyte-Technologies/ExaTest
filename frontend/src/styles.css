@@ -1649,3 +1649,26 @@ summary {
 .student-assistance summary {
   cursor: pointer;
 }
+
+.proctor-columns > div { display: flex; flex-direction: column; min-width: 0; }
+.chat-history { height: 22rem; min-height: 8rem; overflow-y: auto; padding: var(--space-sm); border: 1px solid var(--color-rule); background: var(--color-paper); }
+.chat-bubble { width: fit-content; max-width: 88%; padding: var(--space-sm); margin: 0 0 var(--space-sm); background: var(--color-surface); border: 1px solid var(--color-rule); border-radius: var(--radius-card); overflow-wrap: anywhere; }
+.chat-bubble p { white-space: pre-wrap; margin-bottom: var(--space-xs); }
+.chat-own { margin-left: auto; border-color: var(--color-field-border); }
+.chat-composer { display: flex; gap: var(--space-xs); padding: var(--space-sm); border: 1px solid var(--color-rule); background: var(--color-surface); align-items: flex-end; }
+.chat-composer .field { margin: 0; flex: 1; }
+.chat-composer > textarea { flex: 1; min-width: 0; }
+.chat-launch { margin-bottom: var(--space-sm); }
+.student-chat-window { position: fixed; z-index: var(--z-modal); width: 380px; height: 480px; max-width: calc(100% - 16px); max-height: calc(100vh - 16px); min-width: 280px; min-height: 300px; background: var(--color-surface); border: 1px solid var(--color-field-border); box-shadow: var(--shadow-card); border-radius: var(--radius-card); display: flex; flex-direction: column; resize: both; overflow: hidden; }
+.student-chat-window .chat-history { flex: 1; min-height: 0; height: auto; }
+.chat-title { display: flex; justify-content: space-between; padding: var(--space-xs); }
+.chat-drag { flex: 1; cursor: move; touch-action: none; }
+.chat-resize { align-self: flex-end; min-height: 24px; font-size: var(--text-xs); }
+.student-chat-window .tabs { margin: 0; }
+.recovery-value { display: block; overflow-wrap: anywhere; user-select: text; }
+.exam-review { max-width: 60rem; margin: auto; }
+.exam-review li { padding: var(--space-md); border-bottom: 1px solid var(--color-rule); }
+@media (max-width: 40rem) { .student-chat-window { left: 8px !important; top: 8px !important; width: calc(100% - 16px) !important; height: calc(100vh - 16px); } }
+
+.student-chat-window .tabs [aria-selected="true"] { background: var(--color-paper); font-weight: 600; border-bottom: 2px solid currentColor; }
+.receipt-recovery { border-top: 1px solid var(--color-rule); margin-top: var(--space-lg); padding-top: var(--space-lg); }

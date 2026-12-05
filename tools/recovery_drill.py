@@ -118,7 +118,7 @@ delivery = teacher.request("/deliveries", {"test_id": test["id"], "entry_mode": 
     "title": "Recovery drill (example)", "duration_minutes": 45}, expected=201)
 student = Client("http://localhost:8080")
 attempt = student.request(f'/deliveries/{delivery["id"]}/enter', {"mode": "name", "first_name": "Recovery", "last_name": "Drill"}, expected=201)
-code = attempt["recovery_code"]
+code = teacher.request(f'/attempts/{attempt["id"]}/recovery/code', {})["recovery_code"]
 answers = {questions[0]["id"]: [0]}
 attempt = student.request(f'/attempts/{attempt["id"]}/save', {"revision": attempt["revision"], "answers": answers})
 assert hashlib.sha256(student.request(media["url"], binary=True)).hexdigest() == media_hash

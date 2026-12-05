@@ -15,6 +15,7 @@ def make_settings(delivery, options=None):
     values = {
         "startURL": f"{base}/take/{delivery.id}",
         "sebConfigPurpose": 0,
+        "startURLAppendQueryParameter": True,
         "examKeySalt": base64.b64encode(secrets.token_bytes(32)).decode(),
         "allowQuit": True,
         "hashedQuitPassword": hashlib.sha256(quit_password.encode()).hexdigest(),

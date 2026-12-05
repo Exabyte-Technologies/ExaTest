@@ -14,7 +14,10 @@ A Docker-hosted testing platform for teachers and students. Built with React, Ty
 - Website-managed SEB settings, generated `.seb` files and Config Keys, Automatic verification without manual keys, and optional Strict build verification.
 - SEB-required or browser-permitted deliveries, launch links, revision-controlled configuration downloads and settings locked after students begin.
 - Live proctoring with separate admission and pause controls, a Unified start waiting room, class time extensions, announcements, hand requests, and private replies.
-- Device-local pending saves, recovery codes, revision-controlled autosaves, idempotent submission and server-side deadlines.
+- Chat-style announcements and private assistance, a movable student chat window, searchable students and announcement deletion.
+- A separate Check your work page, confirmation before submission and an owner-controlled early submission policy.
+- Device-local pending saves, post-submission recovery codes/email, one-use recovery QR links, revision-controlled autosaves and server-side deadlines.
+- Adaptive status refresh with chat deltas, save-aware polling, hidden/offline suspension and reconnect checks. See [chat and recovery](docs/CHAT-PROCTORING.md).
 - Live attempt monitoring, manual grading, teacher-controlled results release and CSV exports.
 
 The remaining eight question types and further feature ideas are documented in [the roadmap](docs/ROADMAP.md).

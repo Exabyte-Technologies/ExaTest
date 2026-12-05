@@ -72,6 +72,7 @@ export type Delivery = {
   opens_at: string | null;
   closes_at: string | null;
   closed: boolean;
+  allow_early_submission?: boolean;
   start_mode?: "independent" | "unified";
   class_paused?: boolean;
   unified_started_at?: string | null;
@@ -94,8 +95,11 @@ export type ProctorMessage = {
   kind: "announce" | "teacher_message" | "student_message";
   text: string;
   created_at: string;
+  deleted?: boolean;
 };
 export type LiveAttempt = {
+  allow_early_submission?: boolean;
+  chat?: import("./Chat").ChatPage;
   status: string;
   live_state: "waiting" | "running" | "paused" | "submitted" | "not_started";
   control_revision: number;

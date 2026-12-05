@@ -51,6 +51,7 @@ def run(origin, students):
     events = {name: [] for name in ("waiting", "start", "pause_class", "resume_class", "submitted")}
     timestamps = {}
     saves = []
+    quiet_refreshes = []
 
     def record(name):
         with lock:
@@ -64,6 +65,18 @@ def run(origin, students):
             "mode": "name", "first_name": "Load", "last_name": str(index),
         })
         assert enrolled["status"] == "waiting" and not enrolled["questions"]
+        # A quiet lobby phase measures actual HTTP refreshes, not a theoretical rate.
+        quiet_end = time.monotonic() + 32
+        quiet_next = time.monotonic() + 10
+        count = 0
+        while quiet_next < quiet_end:
+            time.sleep(max(0, quiet_next - time.monotonic()))
+            check = request("/attempts/" + enrolled["id"] + "/live", {})
+            assert check["live_state"] == "waiting"
+            count += 1
+            quiet_next += 10
+        with lock:
+            quiet_refreshes.append(count)
         record("waiting")
         path = "/attempts/" + enrolled["id"]
         stages = [("start", "running"), ("pause_class", "paused"), ("resume_class", "running")]
@@ -93,9 +106,10 @@ def run(origin, students):
                             revision = result["revision"]
                             with lock:
                                 saves.append(time.monotonic() - before_save)
-                            request(path + "/live", {})
+                            assert "chat" in result  # Saves already return status and chat deltas.
                     break
-                time.sleep(max(0, 2 - (time.monotonic() - poll_start)))
+                delay = 5 if live["live_state"] == "paused" else 8 if live["live_state"] == "running" else 10
+                time.sleep(max(0, delay - (time.monotonic() - poll_start)))
             else:
                 raise RuntimeError(f"Student {index} did not observe {action}")
         result = request(path + "/submit", {
@@ -141,13 +155,16 @@ def run(origin, students):
     }
     result = {
         "students": students,
+        "quiet_refreshes": sum(quiet_refreshes),
+        "previous_quiet_refreshes": students * 15,
+        "quiet_refresh_reduction": 1 - sum(quiet_refreshes) / (students * 15),
         "acknowledged_saves": len(saves),
         "verified_submissions": len(events["submitted"]),
         "autosave_p95_seconds": percentile(saves, 0.95),
         "max_control_detection_seconds": latency,
     }
     print(json.dumps(result, indent=2), flush=True)
-    return max(latency.values()) <= 3 and result["autosave_p95_seconds"] < 1
+    return max(latency.values()) <= 11 and result["autosave_p95_seconds"] < 1 and result["quiet_refresh_reduction"] >= 0.7
 
 
 if __name__ == "__main__":

@@ -163,7 +163,7 @@ describe("live exam controls", () => {
       deadline: "2026-12-05T08:01:33Z",
     });
     expect(canEditAttempt(active, 30)).toBe(true);
-    expect(canEditAttempt(active, 6000)).toBe(false);
+    expect(canEditAttempt(active, 20000)).toBe(false);
     expect(active.answers).toEqual({ q: "Device draft" });
     expect(active.flags).toEqual(["q"]);
     expect(applyLiveState(active, live)).toBe(active);

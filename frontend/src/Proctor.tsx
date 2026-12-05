@@ -1,12 +1,18 @@
+import { ChatHistory, type ChatPage } from "./Chat";
+import { createRefreshLoop, mergeMessages } from "./adaptive";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { newId } from "./compatibility";
 import type { Delivery, LiveAttempt, ProctorMessage } from "./types";
 
-type LiveStudent = {
+export type LiveStudent = {
   id: string;
   first_name: string;
   last_name: string;
+  username: string;
+  started_at: string;
+  last_seen: string;
+  answered_count: number;
   live_state: LiveAttempt["live_state"];
   last_contact: string | null;
   hand_raised_at: string | null;
@@ -19,8 +25,9 @@ type Monitor = {
   unified_started_at: string | null;
   server_time: string;
   attempts: LiveStudent[];
-  announcements: ProctorMessage[];
-  conversation: ProctorMessage[];
+  announcements: ChatPage;
+  conversation: ChatPage;
+  allow_early_submission: boolean;
   conversation_attempt: string | null;
 };
 
@@ -28,21 +35,6 @@ const labels = {
   waiting: "Waiting", running: "Working", paused: "Paused",
   submitted: "Submitted", not_started: "Did not start",
 };
-
-function MessageList({ messages }: { messages: ProctorMessage[] }) {
-  if (!messages.length) return null;
-  return (
-    <ul className="proctor-messages" role="log" aria-label="Proctor messages">
-      {messages.map((message) => (
-        <li key={message.id}>
-          <strong>{message.kind === "announce" ? "Class announcement" :
-            message.kind === "teacher_message" ? "Proctor" : "Student"}</strong>
-          <p>{message.text}</p>
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 function MessageForm({ label, send }: {
   label: string;
@@ -53,7 +45,7 @@ function MessageForm({ label, send }: {
   const [error, setError] = useState("");
   const pending = useRef<{ text: string; request_id: string } | null>(null);
   return (
-    <form onSubmit={async (event) => {
+    <form className="chat-composer" onSubmit={async (event) => {
       event.preventDefault();
       if (busy || !value.trim()) return;
       setBusy(true);
@@ -81,12 +73,26 @@ function MessageForm({ label, send }: {
   );
 }
 
-export function TeacherProctor({ delivery, onChange }: {
+export function TeacherProctor({ delivery, onChange, onProgress }: {
   delivery: Delivery;
   onChange: () => Promise<void>;
+  onProgress: (attempts: LiveStudent[]) => void;
 }) {
   const [data, setData] = useState<Monitor | null>(null);
   const [studentId, setStudentId] = useState("");
+  const [search, setSearch] = useState("");
+  const [announcements, setAnnouncements] = useState<ProctorMessage[]>([]);
+  const [conversation, setConversation] = useState<ProctorMessage[]>([]);
+  const [announcementOlder, setAnnouncementOlder] = useState<number | null>(null);
+  const [conversationOlder, setConversationOlder] = useState<number | null>(null);
+  const rosterSignature = useRef<string | undefined>(undefined);
+  const selectedBefore = useRef(studentId);
+  const loopRef = useRef<ReturnType<typeof createRefreshLoop> | null>(null);
+  const announcementCursor = useRef<number | undefined>(undefined);
+  const conversationCursor = useRef<number | undefined>(undefined);
+  const announcementRef = useRef<ProctorMessage[]>([]);
+  const conversationRef = useRef<ProctorMessage[]>([]);
+  const [recovery, setRecovery] = useState<{ recovery_code?: string; image?: string; url?: string } | null>(null);
   const [minutes, setMinutes] = useState(5);
   const [busy, setBusy] = useState(false);
   const [pollError, setPollError] = useState("");
@@ -104,32 +110,71 @@ export function TeacherProctor({ delivery, onChange }: {
     const timeout = window.setTimeout(() => controller.abort(), 4500);
     const selected = chosenStudent.current;
     try {
-      const suffix = selected ? "?attempt=" + encodeURIComponent(selected) : "";
+      const query = new URLSearchParams({
+        ...(announcementCursor.current === undefined ? {} : { announcements_after: String(announcementCursor.current) }),
+        ...(conversationCursor.current === undefined ? {} : { conversation_after: String(conversationCursor.current) }),
+      });
+      if (selected) query.set("attempt", selected);
+      const suffix = "?" + query.toString();
       const next = await api<Monitor>(path + suffix, undefined, undefined, controller.signal);
       if (!controller.signal.aborted) {
         setData(next);
+        onProgress(next.attempts);
+        const signature = JSON.stringify([next.closed, next.unified_started_at, next.allow_early_submission,
+          next.attempts.map((a) => [a.id, a.live_state, a.blocked])]);
+        if (rosterSignature.current !== undefined && rosterSignature.current !== signature)
+          void onChange().catch(() => {});
+        rosterSignature.current = signature;
+        if (announcementCursor.current === undefined) setAnnouncementOlder(next.announcements.older_before);
+        if (conversationCursor.current === undefined) setConversationOlder(next.conversation.older_before);
+        announcementCursor.current = next.announcements.cursor;
+        announcementRef.current = mergeMessages(announcementRef.current, next.announcements.items);
+        setAnnouncements(announcementRef.current);
+        if (chosenStudent.current === selected) {
+          conversationCursor.current = next.conversation.cursor;
+          conversationRef.current = mergeMessages(conversationRef.current, next.conversation.items);
+          setConversation(conversationRef.current);
+        }
         setPollError("");
       }
     } catch (err) {
       if (flight.current === controller)
         setPollError(controller.signal.aborted ? "Trying to reconnect." :
           err instanceof Error ? err.message : "Trying to reconnect.");
+      throw err;
     } finally {
       window.clearTimeout(timeout);
       if (flight.current === controller) flight.current = null;
     }
-  }, [path]);
+  }, [path, onChange, onProgress]);
 
   useEffect(() => {
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), 2000);
+    const loop = createRefreshLoop({ run: refresh, interval: () => 10000,
+      active: () => !document.hidden && navigator.onLine });
+    loopRef.current = loop;
+    const wake = () => loop.wake();
+    loop.wake();
+    window.addEventListener("online", wake);
+    document.addEventListener("visibilitychange", wake);
     return () => {
-      window.clearInterval(timer);
+      loop.stop();
+      window.removeEventListener("online", wake);
+      document.removeEventListener("visibilitychange", wake);
       flight.current?.abort();
       flight.current = null;
     };
   }, [refresh]);
-  useEffect(() => { void refresh(); }, [studentId, refresh]);
+  useEffect(() => {
+    if (selectedBefore.current === studentId) return;
+    selectedBefore.current = studentId;
+    conversationRef.current = [];
+    conversationCursor.current = undefined;
+    setConversation([]);
+    setConversationOlder(null);
+    setRecovery(null);
+    flight.current?.abort(); flight.current = null;
+    void refresh().catch(() => {}).finally(() => loopRef.current?.postpone());
+  }, [studentId, refresh]);
 
   async function command(action: string, body: Record<string, unknown> = {}) {
     if (busy) throw new Error("Another proctor action is still in progress.");
@@ -141,7 +186,7 @@ export function TeacherProctor({ delivery, onChange }: {
       flight.current?.abort();
       flight.current = null;
       await refresh();
-      if (["start", "close_entry", "open_entry"].includes(action)) void onChange();
+      loopRef.current?.postpone();
     } catch (err) {
       const message = err instanceof Error ? err.message : "Could not update the exam.";
       setActionError(message);
@@ -151,12 +196,33 @@ export function TeacherProctor({ delivery, onChange }: {
     }
   }
 
+  async function older(channel: "announcements" | "conversation") {
+    const history = channel === "announcements" ? announcementRef.current : conversationRef.current;
+    if (!history.length) return;
+    const selectedId = chosenStudent.current;
+    const query = new URLSearchParams({ [channel + "_before"]: String(Math.min(...history.map((m) => m.id))) });
+    if (selectedId) query.set("attempt", selectedId);
+    const result = await api<Monitor>(path + "?" + query);
+    if (channel === "announcements") {
+      announcementRef.current = mergeMessages(announcementRef.current, result.announcements.items);
+      setAnnouncements(announcementRef.current);
+      setAnnouncementOlder(result.announcements.older_before);
+    } else if (chosenStudent.current === selectedId) {
+      conversationRef.current = mergeMessages(conversationRef.current, result.conversation.items);
+      setConversation(conversationRef.current);
+      setConversationOlder(result.conversation.older_before);
+    }
+    loopRef.current?.postpone();
+  }
+
   const act = (action: string, body?: Record<string, unknown>) =>
     void command(action, body).catch(() => {});
   const students = data?.attempts || [];
   const active = students.filter((student) =>
     ["waiting", "running", "paused"].includes(student.live_state));
-  const selected = active.find((student) => student.id === studentId);
+  const filtered = students.filter((student) =>
+    student.id === studentId || [student.first_name, student.last_name, student.username].join(" ").toLowerCase().includes(search.toLowerCase()));
+  const selected = students.find((student) => student.id === studentId);
   const hands = active.filter((student) => student.hand_raised_at).sort((a, b) =>
     a.hand_raised_at!.localeCompare(b.hand_raised_at!));
   const canStart = delivery.start_mode === "unified" && !data?.unified_started_at;
@@ -183,6 +249,11 @@ export function TeacherProctor({ delivery, onChange }: {
           </button>
         )}
       </div>
+      <label className="checkline">
+        <input type="checkbox" checked={data?.allow_early_submission ?? true} disabled={busy || !data}
+          onChange={(event) => act("submission_policy", { allowed: event.target.checked })} />
+        Allow early submission
+      </label>
       <form className="proctor-extension" onSubmit={(event) => {
         event.preventDefault();
         if (pendingExtension.current?.minutes !== minutes)
@@ -196,7 +267,9 @@ export function TeacherProctor({ delivery, onChange }: {
       <div className="proctor-columns">
         <div>
           <h3>Class announcements</h3>
-          <MessageList messages={data?.announcements || []} />
+          <ChatHistory messages={announcements} self="teacher"
+            older={announcementOlder !== null ? () => older("announcements") : undefined}
+            remove={(message_id) => act("delete_announcement", { message_id })} />
           <MessageForm label="Message for the class" send={(body) => command("announce", body)} />
         </div>
         <div>
@@ -206,11 +279,14 @@ export function TeacherProctor({ delivery, onChange }: {
               <button onClick={() => setStudentId(student.id)}>{student.first_name} {student.last_name}</button>
             </li>)}
           </ul>}
+          <label className="field">Search students
+            <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
+          </label>
           <label className="field">Student
             <select value={selected?.id || ""} onChange={(event) => setStudentId(event.target.value)}>
               <option value="">Choose a student</option>
-              {active.map((student) => <option key={student.id} value={student.id}>
-                {student.first_name} {student.last_name} · {labels[student.live_state]}
+              {filtered.map((student) => <option key={student.id} value={student.id}>
+                {student.first_name} {student.last_name} · {student.username} · {labels[student.live_state]} · {new Date(student.started_at).toLocaleTimeString()}
               </option>)}
             </select>
           </label>
@@ -223,48 +299,34 @@ export function TeacherProctor({ delivery, onChange }: {
               {selected.last_contact && <small>Last contact {new Date(selected.last_contact).toLocaleTimeString()}</small>}
             </p>
             <div className="actions">
-              {selected.live_state !== "waiting" && (
+              {["running", "paused"].includes(selected.live_state) && (
                 <button disabled={busy || !!pollError} onClick={() => act(
                   selected.individually_paused ? "resume_student" : "pause_student", { attempt_id: selected.id }
                 )}>{selected.individually_paused ? "Resume student" : "Pause student"}</button>
               )}
               {selected.hand_raised_at && <button disabled={busy} onClick={() => act("resolve_hand", { attempt_id: selected.id })}>Resolve hand request</button>}
             </div>
-            <MessageList messages={data?.conversation_attempt === selected.id ? data.conversation : []} />
+            <div className="actions">
+              {(["code", "qr"] as const).map((action) => <button key={action} type="button"
+                onClick={async () => {
+                  try {
+                    const result = await api<{ recovery_code?: string; image?: string; url?: string }>(
+                      "/attempts/" + selected.id + "/recovery/" + action, {});
+                    if (chosenStudent.current === selected.id) setRecovery(result);
+                  }
+                  catch (err) { setActionError(err instanceof Error ? err.message : "Could not load recovery."); }
+                }}>{action === "code" ? "Show recovery code" : "Generate recovery QR"}</button>)}
+            </div>
+            {recovery?.recovery_code && <code className="recovery-value">{recovery.recovery_code}</code>}
+            {recovery?.image && <div><img width={220} src={recovery.image} alt="One-time recovery QR" />
+              <a href={recovery.url}>Open recovery link</a><small>Expires in 10 minutes.</small></div>}
+            <ChatHistory messages={conversation} self="teacher"
+              older={conversationOlder !== null ? () => older("conversation") : undefined} />
             <MessageForm key={selected.id} label="Private reply" send={(body) =>
               command("teacher_message", { ...body, attempt_id: selected.id })} />
           </>}
         </div>
       </div>
-    </section>
-  );
-}
-
-export function StudentAssistance({ live, send }: {
-  live: Pick<LiveAttempt, "hand_raised_at" | "messages">;
-  send: (body: Record<string, unknown>) => Promise<void>;
-}) {
-  const [changing, setChanging] = useState(false);
-  const [error, setError] = useState("");
-  return (
-    <section className="student-assistance" aria-label="Proctor assistance">
-      <MessageList messages={live.messages || []} />
-      <details>
-        <summary>Ask the proctor for help{live.hand_raised_at ? " · Hand raised" : ""}</summary>
-        <button type="button" disabled={changing} onClick={async () => {
-          setChanging(true);
-          setError("");
-          try {
-            await send({ action: "hand", raised: !live.hand_raised_at });
-          } catch (err) {
-            setError(err instanceof Error ? err.message : "Could not update your request.");
-          } finally {
-            setChanging(false);
-          }
-        }}>{live.hand_raised_at ? "Lower hand" : "Raise hand"}</button>
-        {error && <p role="alert">{error}</p>}
-        <MessageForm label="Private message to the proctor" send={(body) => send({ ...body, action: "message" })} />
-      </details>
     </section>
   );
 }

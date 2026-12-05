@@ -33,9 +33,10 @@ from .models import (
     Allowance,
     Media,
     AuditEvent,
+    RecoveryTicket,
 )
 from .domain import validate_questions, public_questions, finish, validate_answers
-from . import proctor, seb
+from . import proctor, recovery, seb
 from .seb_schema import normalize_options, schema_data
 
 
@@ -154,6 +155,7 @@ def delivery_data(obj, private=False):
         "opens_at": obj.opens_at,
         "closes_at": obj.closes_at,
         "closed": obj.closed,
+        "allow_early_submission": obj.allow_early_submission,
         "start_mode": obj.start_mode,
         "unified_started_at": obj.unified_started_at,
         "class_paused": obj.class_paused_at is not None,
@@ -220,6 +222,8 @@ def attempt_data(obj, private=False):
             result["questions"] = [
                 {k: v for k, v in q.items() if k != "rubric"} for q in questions
             ]
+    if obj.status == "submitted" and not private:
+        result["recovery_code"] = recovery.code(obj)
     result.update(proctor.live_state(obj, timezone.now()))
     if not private and proctor.state(obj) in ("waiting", "paused", "not_started"):
         result.update(questions=[], total=0)
@@ -605,6 +609,8 @@ def deliveries(request):
     if obj.archived:
         raise ValidationError("Restore the test before creating a delivery.")
     validate_questions(obj.questions, publish=True)
+    if type(data.get("allow_early_submission", True)) is not bool:
+        raise ValidationError("Early submission must be a boolean.")
     start_mode = data.get("start_mode", "independent")
     if start_mode not in ("independent", "unified"):
         raise ValidationError("Choose Independent start or Unified start.")
@@ -645,6 +651,7 @@ def deliveries(request):
             version=version,
             title=text(data.get("title", obj.title), "Delivery title"),
             roster=roster,
+            allow_early_submission=data.get("allow_early_submission", True),
             entry_mode=mode,
             start_mode=start_mode,
             fields=delivery_fields(data.get("fields", [])),
@@ -751,7 +758,7 @@ def delivery_detail(request, code):
                 if not regenerate and approved != d.browser_keys:
                     d.seb_config_revision += 1
                 d.browser_keys = approved
-        for field in ("closed", "released", "show_answers"):
+        for field in ("closed", "released", "show_answers", "allow_early_submission"):
             if field in data:
                 if type(data[field]) is not bool:
                     raise ValidationError(f"{field} must be a boolean.")
@@ -799,9 +806,16 @@ def launch(request, code):
             "The teacher has not finished SEB setup for this delivery. Automatic mode needs a valid configuration; Strict mode also needs approved Browser Exam Keys."
         )
     path = f"/api/v1/deliveries/{d.pk}/config?token={seb.launch_token(d)}"
+    ticket = request.data.get("recovery_ticket")
+    if ticket:
+        ticket = text(ticket, "Recovery ticket", 128)
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", ticket):
+            raise ValidationError("Invalid recovery ticket.")
+        path += "&recovery_ticket=" + ticket
     return Response(
         {
             "config_url": settings.PUBLIC_ORIGIN + path,
+            "recovery_query_supported": bool(d.seb_settings.get("startURLAppendQueryParameter")),
             "seb_url": ("sebs://" if settings.PUBLIC_ORIGIN.startswith("https://") else "seb://")
             + settings.PUBLIC_ORIGIN.split("://", 1)[1] + path,
         }
@@ -958,7 +972,6 @@ def enter(request, code):
         attempt.save()
         bind_session(request, attempt)
         result = attempt_data(attempt)
-        result["recovery_code"] = f"{attempt.pk}.{token}"
         return Response(result, status=201)
 
 
@@ -973,9 +986,7 @@ def recover(request, code):
         a = get_object_or_404(
             Attempt.objects.select_for_update(), pk=identifier(parts[0]), delivery=d
         )
-        if not secrets.compare_digest(
-            hashlib.sha256(parts[1].encode()).hexdigest(), a.recovery_hash
-        ):
+        if not recovery.valid(a, parts[1]):
             raise PermissionDenied("Invalid recovery code.")
         a.delivery = d
         proctor.expire(a, timezone.now())
@@ -993,6 +1004,11 @@ def recover(request, code):
 @permission_classes([AllowAny])
 def attempt_action(request, pk, action):
     with transaction.atomic():
+        if action == "assistance":
+            # Message IDs must commit in delivery order for cursor-based chat.
+            # Take locks in the same delivery -> attempt order as teacher commands.
+            delivery_id = get_object_or_404(Attempt.objects.only("delivery_id"), pk=pk).delivery_id
+            Delivery.objects.select_for_update(no_key=True).get(pk=delivery_id)
         a = get_object_or_404(
             Attempt.objects.select_for_update(of=("self",)).select_related(
                 "delivery__version"
@@ -1032,7 +1048,10 @@ def attempt_action(request, pk, action):
                 a.save(update_fields=["last_contact"])
             return Response({
                 **proctor.live_state(a, now),
-                "messages": proctor.messages(a.delivery, a),
+                "chat": proctor.message_page(
+                    a.delivery, a, after=chat_cursor(request.data.get("after")),
+                    before=chat_cursor(request.data.get("before")),
+                ),
             })
         if action == "read":
             return Response(attempt_data(a))
@@ -1059,6 +1078,11 @@ def attempt_action(request, pk, action):
                 },
                 status=409,
             )
+        if action == "submit" and not a.delivery.allow_early_submission:
+            return Response({
+                "detail": "Submission is available when your exam time ends.",
+                **proctor.live_state(a, now),
+            }, status=423)
         a.answers = validate_answers(
             request.data.get("answers", a.answers),
             a.delivery.version.payload["questions"],
@@ -1075,7 +1099,9 @@ def attempt_action(request, pk, action):
         a.save()
         if action == "submit":
             finish(a)
-        return Response(attempt_data(a))
+        result = attempt_data(a)
+        result["chat"] = proctor.message_page(a.delivery, a, after=chat_cursor(request.data.get("after")))
+        return Response(result)
 
 
 @api_view(["GET", "POST"])
@@ -1338,14 +1364,26 @@ def proctor_controls(request, code):
             "attempts": [
                 {
                     "id": a.pk, "first_name": a.first_name, "last_name": a.last_name,
+                    "username": a.student.username if a.student else "",
+                    "started_at": a.started_at,
+                    "last_seen": a.last_seen,
+                    "answered_count": sum(bool(v) for v in a.answers.values()),
                     "live_state": proctor.state(a), "last_contact": a.last_contact,
                     "hand_raised_at": a.hand_raised_at if a.status in proctor.ACTIVE else None,
                     "individually_paused": a.individually_paused, "blocked": a.blocked,
                 }
-                for a in d.attempts.order_by("last_name", "started_at")
+                for a in d.attempts.select_related("student").order_by("last_name", "started_at")
             ],
-            "announcements": proctor.messages(d),
-            "conversation": proctor.messages(d, selected, broadcasts=False) if selected else [],
+            "announcements": proctor.message_page(
+                d, after=chat_cursor(request.query_params.get("announcements_after")),
+                before=chat_cursor(request.query_params.get("announcements_before")),
+            ),
+            "conversation": proctor.message_page(
+                d, selected, broadcasts=False,
+                after=chat_cursor(request.query_params.get("conversation_after")),
+                before=chat_cursor(request.query_params.get("conversation_before")),
+            ) if selected else {"items": [], "older_before": None},
+            "allow_early_submission": d.allow_early_submission,
             "conversation_attempt": selected.pk if selected else None,
         })
 
@@ -1356,7 +1394,7 @@ def proctor_controls(request, code):
         if action not in (
             "close_entry", "open_entry", "start", "pause_class", "resume_class",
             "extend_class", "pause_student", "resume_student", "resolve_hand",
-            "announce", "teacher_message",
+            "announce", "teacher_message", "delete_announcement", "submission_policy",
         ):
             raise ValidationError("Unknown proctor action.")
         payload = {}
@@ -1370,10 +1408,26 @@ def proctor_controls(request, code):
             payload["text"] = text(data.get("text"), "Message", 1000)
         elif action == "extend_class":
             payload["minutes"] = integer(data.get("minutes"), 1, 1440, "Extra minutes")
+        if action == "delete_announcement":
+            payload["message_id"] = integer(data.get("message_id"), 1, 2**63-1, "Message")
+        if action == "submission_policy":
+            if type(data.get("allowed")) is not bool:
+                raise ValidationError("Choose whether early submission is allowed.")
+            payload["allowed"] = data["allowed"]
         if not proctor.remember(d, target, identifier(data.get("request_id")), action, payload):
             return Response({"ok": True})
 
-        if action in ("close_entry", "open_entry"):
+        if action == "delete_announcement":
+            message = get_object_or_404(
+                proctor.ProctorEvent.objects.select_for_update(),
+                delivery=d, pk=payload["message_id"], kind="announce",
+            )
+            message.deleted_at = timezone.now()
+            message.save(update_fields=["deleted_at"])
+        elif action == "submission_policy":
+            d.allow_early_submission = payload["allowed"]
+            d.save(update_fields=["allow_early_submission"])
+        elif action in ("close_entry", "open_entry"):
             d.closed = action == "close_entry"
             d.save(update_fields=["closed"])
         elif action in ("start", "pause_class", "resume_class", "extend_class"):
@@ -1457,3 +1511,95 @@ def update_class(delivery, action, attempts, payload):
     Attempt.objects.bulk_update(changed, [
         "status", "started_at", "deadline", "hard_close_at", "paused_time", "control_revision",
     ], batch_size=100)
+
+
+def chat_cursor(value):
+    return None if value in (None, "") else integer(value, 0, 2**63 - 1, "Message cursor")
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def recovery_action(request, pk, action):
+    with transaction.atomic():
+        attempt = get_object_or_404(
+            Attempt.objects.select_for_update(of=("self",)).select_related("delivery"), pk=pk
+        )
+        owner = request.user.is_authenticated and attempt.delivery.owner_id == request.user.pk
+        bound = (
+            request.session.get("exam_attempts", {}).get(str(pk))
+            and attempt.session_key == request.session.session_key
+        )
+        if not owner and not (bound and attempt.status == "submitted"):
+            raise PermissionDenied("Recovery details are available after submission or from your teacher.")
+        if action == "code":
+            if owner:
+                audit(request.user, "recovery.view", pk)
+            return Response({"recovery_code": recovery.code(attempt)})
+        if action == "email":
+            if not bound or attempt.status != "submitted":
+                raise PermissionDenied("Submit this attempt before emailing the code.")
+            address = text(request.data.get("email"), "Email address", 254)
+            try:
+                validate_email(address)
+            except Exception:
+                raise ValidationError("Enter a valid email address.")
+            # Rate limits are per attempt even after repeated browser sessions.
+            cutoff = timezone.now() - timedelta(minutes=10)
+            if AuditEvent.objects.filter(
+                action="recovery.email", resource=str(pk), created_at__gte=cutoff
+            ).count() >= 3:
+                raise ValidationError("Please wait before sending another recovery email.")
+            try:
+                send_mail(
+                    f"Your recovery code for {attempt.delivery.title}",
+                    f"Your recovery code is {recovery.code(attempt)}\n"
+                    f"View your results at {settings.PUBLIC_ORIGIN}/results/{attempt.delivery_id}",
+                    settings.DEFAULT_FROM_EMAIL, [address], fail_silently=False,
+                )
+            except Exception:
+                return Response({"detail": "Email could not be sent. Please try again later."}, status=503)
+            AuditEvent.objects.create(action="recovery.email", resource=str(pk))
+            return Response({"sent": True})
+        if action != "qr":
+            raise NotFound()
+        import base64
+        import qrcode
+        import qrcode.image.svg
+        ticket = secrets.token_urlsafe(32)
+        expiry = timezone.now() + timedelta(minutes=10)
+        RecoveryTicket.objects.create(
+            attempt=attempt, digest=hashlib.sha256(ticket.encode()).hexdigest(), expires_at=expiry,
+        )
+        url = f"{settings.PUBLIC_ORIGIN}/join/{attempt.delivery_id}#recovery_ticket={ticket}"
+        image = qrcode.make(url, image_factory=qrcode.image.svg.SvgPathImage)
+        stream = io.BytesIO()
+        image.save(stream)
+        if owner:
+            audit(request.user, "recovery.qr", pk)
+        return Response({
+            "url": url, "expires_at": expiry,
+            "image": "data:image/svg+xml;base64," + base64.b64encode(stream.getvalue()).decode(),
+        })
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def redeem_ticket(request, code):
+    value = text(request.data.get("ticket"), "Recovery ticket", 128)
+    with transaction.atomic():
+        ticket = get_object_or_404(
+            RecoveryTicket.objects.select_for_update(of=("self",)).select_related("attempt__delivery"),
+            digest=hashlib.sha256(value.encode()).hexdigest(), attempt__delivery_id=code,
+        )
+        if ticket.consumed_at or timezone.now() >= ticket.expires_at:
+            raise PermissionDenied("This recovery link has expired or was already used. Ask your teacher for a fresh QR.")
+        a = Attempt.objects.select_for_update(of=("self",)).select_related("delivery__version").get(pk=ticket.attempt_id)
+        proctor.expire(a, timezone.now())
+        if a.status in proctor.ACTIVE:
+            seb.verify(request, a.delivery)
+            if a.blocked:
+                raise PermissionDenied("Ask your proctor to unlock this attempt before recovering.")
+        bind_session(request, a)
+        ticket.consumed_at = timezone.now()
+        ticket.save(update_fields=["consumed_at"])
+        return Response(attempt_data(a))

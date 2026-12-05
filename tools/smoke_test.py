@@ -57,7 +57,7 @@ attempt = student(
     "/deliveries/" + delivery["id"] + "/enter",
     {"mode": "name", "first_name": "HTTP", "last_name": "Smoke"},
 )
-recovery_code = attempt["recovery_code"]
+recovery_code = ""
 assert all("correct" not in q and "rubric" not in q for q in attempt["questions"])
 answers = {}
 for q in test["questions"]:
@@ -83,6 +83,7 @@ attempt = student(
     "/attempts/" + attempt["id"] + "/submit",
     {"revision": attempt["revision"], "answers": answers},
 )
+recovery_code = attempt["recovery_code"]
 assert attempt["status"] == "submitted" and "grades" not in attempt
 manual = {
     q["id"]: {"score": q["points"], "feedback": "Example feedback"}

@@ -1,3 +1,4 @@
+from . import recovery
 from datetime import timedelta
 import base64, copy, gzip, hashlib, json, plistlib
 from datetime import datetime, timezone as dt_timezone
@@ -98,7 +99,7 @@ class WebsiteSebTests(TestCase):
         proof = self.proof()
         proof.pop("browserExamKey")
         a = self.enter(seb=proof).data
-        self.assertIn("recovery_code", a)
+        self.assertNotIn("recovery_code", a)
         r = self.post(
             f"/attempts/{a['id']}/save",
             {
@@ -108,7 +109,7 @@ class WebsiteSebTests(TestCase):
             },
         )
         self.assertEqual(r.status_code, 200, r.data)
-        code = a["recovery_code"]
+        code = recovery.code(Attempt.objects.get(pk=a["id"]))
         self.client = APIClient()
         r = self.post(
             f"/deliveries/{d.pk}/recover", {"recovery_code": code, "seb": proof}

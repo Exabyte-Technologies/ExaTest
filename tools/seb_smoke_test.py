@@ -103,7 +103,7 @@ for mode in ("config", "strict"):
     student(path + "/verify", {"seb": p})
     student(path + "/launch", {})
     a = student(path + "/enter", {"mode": "name", "first_name": "SEB", "last_name": "Smoke", "seb": p}, status=201)
-    code = a["recovery_code"]
+    code = teacher("/attempts/" + a["id"] + "/recovery/code", {})["recovery_code"]
     assert teacher(path)["seb_locked"]
     teacher(path, {"seb_config_revision": d["seb_config_revision"], "reset_quit_password": True}, "PATCH", status=400)
     answers = {sample["questions"][0]["id"]: [0]}
