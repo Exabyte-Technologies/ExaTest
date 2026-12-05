@@ -1,6 +1,7 @@
 import signal, time
 from django.core.management.base import BaseCommand
 from django.db import transaction, connection, close_old_connections
+from django.db.models import Q
 from django.utils import timezone
 from exams.models import Attempt, RateBucket
 from exams.proctor import ACTIVE, expire
@@ -21,7 +22,8 @@ class Command(BaseCommand):
                 with transaction.atomic():
                     rows = (
                         Attempt.objects.filter(
-                            status__in=ACTIVE, deadline__lte=timezone.now()
+                            Q(status__in=ACTIVE, deadline__lte=timezone.now()) |
+                            Q(status="saving", checkpoint_due_at__lte=timezone.now())
                         )
                         .select_related("delivery__version")
                         .order_by("deadline")

@@ -1,13 +1,15 @@
 {
   "date": "2026-12-05",
   "backend_tests": {
-    "passed": 67,
+    "passed": 112,
     "database": "PostgreSQL 17 in Docker",
     "migration_drift": "none",
-    "previous_sqlite_passed": 66
+    "previous_sqlite_passed": 110,
+    "sqlite_tests": 112,
+    "sqlite_skipped_postgresql_concurrency": 2
   },
   "frontend_tests": {
-    "passed": 22,
+    "passed": 37,
     "production_build": "passed",
     "typescript": "passed",
     "syntax_target": "ES2018 and Safari 12"
@@ -44,10 +46,10 @@
   },
   "http_smoke": {
     "passed": true,
-    "delivery_id": "96dfc9cd-2ead-4d8c-9f3e-c8595e9b2d65",
-    "attempt_id": "e576b4f3-3b24-489c-94de-05e749e93bd9",
+    "delivery_id": "af4dbc8c-3c9b-4882-8ec2-0ddfa573624c",
+    "attempt_id": "e8529f77-8c5f-4361-8f1c-aacc3a99b296",
     "question_types": 7,
-    "frontend_asset": "/assets/index-C2-UH1Kp.js",
+    "frontend_asset": "/assets/index-ZIA_w4BP.js",
     "grade": 14.0,
     "total": 14.0
   },
@@ -56,13 +58,13 @@
     "proofs": "synthetic; native app not exercised",
     "modes": {
       "config": {
-        "delivery_id": "cf435345-421d-4ac0-9c22-9abbb1c3ac8b",
-        "attempt_id": "8515e698-0e04-42be-a5e1-eb2974d2cad0",
+        "delivery_id": "d27dc6e3-c462-4244-92eb-91aaaeeffc56",
+        "attempt_id": "fdae7019-b649-428f-a94c-947dfc3977fd",
         "passed": true
       },
       "strict": {
-        "delivery_id": "b7cf301c-6684-4c05-b3a0-757bf7daab50",
-        "attempt_id": "3f473318-5358-4765-a045-857800b7087e",
+        "delivery_id": "ca48cd35-22ba-4df1-95c7-521ff673137c",
+        "attempt_id": "b859b9b0-fb77-45b4-ab44-e6168ebde950",
         "passed": true
       }
     }
@@ -212,6 +214,71 @@
       "No native SEB client installed, and no Windows or iPad device available.",
       "QR launch forwarding and kiosk enforcement require native device acceptance.",
       "Local email backend writes to console; SMTP delivery was not exercised."
+    ]
+  },
+  "expanded_exam_tools": {
+    "date": "2026-12-05",
+    "backend": {
+      "postgresql_tests": 112,
+      "passed": true,
+      "migration_drift": false,
+      "sqlite_tests": 112,
+      "sqlite_skipped": 2
+    },
+    "frontend": {
+      "tests": 37,
+      "passed": true,
+      "typescript_and_production_build": true,
+      "dependency_audit_known_vulnerabilities": 0
+    },
+    "adaptive_refresh_load": {
+      "students": 200,
+      "quiet_refreshes": 600,
+      "previous_quiet_refreshes": 3000,
+      "quiet_refresh_reduction": 0.8,
+      "acknowledged_saves": 1200,
+      "verified_submissions": 200,
+      "autosave_p95_seconds": 0.1894992080051452,
+      "max_control_detection_seconds": {
+        "start": 10.008437671000138,
+        "pause_class": 7.986450879019685,
+        "resume_class": 4.9900402940111235
+      }
+    },
+    "checkpoint_reentry_load": {
+      "students": 200,
+      "acknowledged_saves": 1200,
+      "confirmed_checkpoints": 200,
+      "numeric_recoveries": 200,
+      "verified_submissions": 200,
+      "autosave_p95_seconds": 0.22123962501063943,
+      "checkpoint_p95_seconds": 0.1675115829857532,
+      "bulk_command_seconds": {
+        "save_later": 0.30858404200989753,
+        "release_saved": 0.16560495799058117,
+        "force_submit": 0.27277624999987893
+      },
+      "lost_acknowledged_work": 0
+    },
+    "environment": "Isolated local Docker PostgreSQL 17, Gunicorn with four workers/four threads, Caddy HTTP proxy; 200 fictional students. Not public HTTPS or native SEB capacity.",
+    "browser": "Google Chrome on macOS; independent teacher/student local hostnames, desktop and 390px viewport.",
+    "browser_verified": [
+      "Individual information dialog, multi-selection and bulk pause; table search independent of assistance search/picker",
+      "Full-width announcements, equal chat tabs, plain header/close, round keyboard-resizable handle and yellow raised-hand icon above Send",
+      "Option elimination independent of selected answers, colored highlights and attached notes, teacher annotation review",
+      "Rich essay typing and bold formatting, retained on checkpoint and numeric-code reentry; direct native editor click focus",
+      "Draggable line reader keyboard movement/height, timer hide and mandatory red final warning",
+      "Reference-style answered/unanswered/flagged review grid with Back and confirmed Submit",
+      "Separate receipt and results page, teacher release and formatted essay readback",
+      "Bulk recoverable Trash and restore to saved/locked state",
+      "Save-later checkpoint, frozen time, release, fresh-session six-digit reentry and explicit Resume",
+      "Scoped HTTP 503 save/checkpoint failure: overlay clears, retry appears, timeout flags unconfirmed checkpoint, teacher release restores pending device essay and resaves successfully"
+    ],
+    "fault_cleanup": "Temporary rule scoped to one disposable student removed; normal Caddy config restored before final smoke checks.",
+    "limitations": [
+      "Native Windows/macOS/iPad SEB acceptance and physical QR scanning remain unverified.",
+      "No SMTP infrastructure configured; real email delivery not exercised.",
+      "Safari/iPad/Windows and native IME behavior require device testing; Chrome checks do not establish them."
     ]
   }
 }

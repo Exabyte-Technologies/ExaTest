@@ -11,6 +11,13 @@
   "dependencies": {
     "idb-keyval": "6.3.0",
     "lucide-react": "0.468.0",
+    "prosemirror-commands": "1.7.2",
+    "prosemirror-history": "1.5.3",
+    "prosemirror-keymap": "1.2.3",
+    "prosemirror-model": "1.25.13",
+    "prosemirror-schema-list": "1.6.1",
+    "prosemirror-state": "1.4.4",
+    "prosemirror-view": "1.44.1",
     "react": "19.2.0",
     "react-dom": "19.2.0",
     "react-router-dom": "7.18.7"
@@ -21,6 +28,6 @@
     "@vitejs/plugin-react": "4.7.0",
     "typescript": "5.9.3",
     "vite": "6.4.6",
-    "vitest": "3.2.4"
+    "vitest": "4.1.12"
   }
 }

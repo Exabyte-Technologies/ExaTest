@@ -1,6 +1,7 @@
 from django.contrib import admin
 from django.urls import path
 from exams import views as v
+from exams import attempt_views as av
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -26,6 +27,9 @@ urlpatterns = [
     path("api/v1/deliveries/<uuid:code>/results", v.student_results),
     path("api/v1/deliveries/<uuid:code>/monitor", v.monitor),
     path("api/v1/deliveries/<uuid:code>/proctor", v.proctor_controls),
+    path("api/v1/deliveries/<uuid:code>/commands", av.commands),
+    path("api/v1/deliveries/<uuid:code>/resume-code", av.resume_code),
+    path("api/v1/attempts/<uuid:pk>/information", av.information),
     path("api/v1/deliveries/<uuid:code>/export", v.export),
     path("api/v1/attempts/<uuid:pk>/manage", v.manage_attempt),
     path("api/v1/attempts/<uuid:pk>/recovery/<str:action>", v.recovery_action),

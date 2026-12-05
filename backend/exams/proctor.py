@@ -13,6 +13,11 @@ MESSAGE_KINDS = ("announce", "teacher_message", "student_message")
 
 
 def expire(attempt, now):
+    if attempt.status == "saving":
+        from .lifecycle import settle_checkpoint
+        if attempt.checkpoint_due_at and now >= attempt.checkpoint_due_at:
+            settle_checkpoint(attempt, now, confirmed=False)
+        return
     if attempt.status not in ACTIVE or attempt.deadline is None or now < attempt.deadline:
         return
     if attempt.status == "running":
@@ -41,31 +46,37 @@ def activate(attempt, now):
     if delivery.start_mode == "unified":
         base = delivery.shared_deadline
         if base is None:
-            return
+            if delivery.timing_mode != "untimed" or not delivery.unified_started_at:
+                return
+            base = now
     else:
         base = now + timedelta(minutes=delivery.duration_minutes)
-    attempt.deadline = capped(
+    attempt.deadline = (attempt.hard_close_at if attempt.timing_mode == "untimed" else capped(now + attempt.saved_remaining, attempt.hard_close_at) if attempt.saved_remaining is not None else capped(
         base + timedelta(minutes=attempt.accommodation_minutes), attempt.hard_close_at
-    )
+    ))
     attempt.status = "running"
     attempt.started_at = now
     attempt.control_revision += 1
 
 
 def transition(attempt, paused, now):
-    if attempt.status != "running" or paused == (attempt.paused_time is not None):
+    if attempt.status != "running" or paused == (state(attempt) == "paused"):
         return
     cutoff = hard_close(attempt)
     if paused:
-        attempt.paused_time = max(ZERO, attempt.deadline - now)
+        attempt.paused_at = now
+        attempt.paused_time = max(ZERO, attempt.deadline - now) if attempt.timing_mode != "untimed" and attempt.deadline else None
         attempt.deadline = cutoff
     else:
-        attempt.deadline = capped(now + attempt.paused_time, cutoff)
+        attempt.deadline = capped(now + (attempt.paused_time or ZERO), cutoff) if attempt.timing_mode != "untimed" else cutoff
         attempt.paused_time = None
+        attempt.paused_at = None
     attempt.control_revision += 1
 
 
 def extend(attempt, minutes, now, individual=False):
+    if attempt.timing_mode == "untimed":
+        raise ValidationError("Assign a timed duration before changing remaining minutes.")
     increment = timedelta(minutes=minutes)
     cutoff = hard_close(attempt)
     if individual and cutoff:
@@ -82,19 +93,28 @@ def extend(attempt, minutes, now, individual=False):
 
 
 def state(attempt):
-    if attempt.status == "running" and attempt.paused_time is not None:
+    if attempt.status == "running" and (attempt.paused_at is not None or attempt.paused_time is not None):
         return "paused"
     return attempt.status
 
 
 def live_state(attempt, now):
     return {
-        "allow_early_submission": attempt.delivery.allow_early_submission,
+        "allow_early_submission": attempt.delivery.allow_early_submission or attempt.timing_mode == "untimed",
+        "timing_mode": attempt.timing_mode,
+        "timer_warning_minutes": attempt.delivery.timer_warning_minutes,
+        "saved_at": attempt.saved_at,
+        "checkpoint_due_at": attempt.checkpoint_due_at,
+        "checkpoint_confirmed": attempt.checkpoint_confirmed,
+        "resume_released": attempt.resume_released,
+        "resume_available_at": attempt.resume_available_at,
+        "resume_expires_at": attempt.resume_expires_at,
         "status": attempt.status,
         "live_state": state(attempt),
         "control_revision": attempt.control_revision,
         "deadline": attempt.deadline,
         "remaining_seconds": (
+            attempt.saved_remaining.total_seconds() if attempt.status in ("saved", "saving") and attempt.saved_remaining is not None else
             attempt.paused_time.total_seconds() if attempt.paused_time is not None else None
         ),
         "server_time": now,

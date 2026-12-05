@@ -36,7 +36,8 @@ from .models import (
     RecoveryTicket,
 )
 from .domain import validate_questions, public_questions, finish, validate_answers
-from . import proctor, recovery, seb
+from . import proctor, recovery, seb, lifecycle
+from .working_tools import apply_documents
 from .seb_schema import normalize_options, schema_data
 
 
@@ -152,10 +153,12 @@ def delivery_data(obj, private=False):
         "fields": obj.fields,
         "seb_required": obj.seb_required,
         "duration_minutes": obj.duration_minutes,
+        "timing_mode": obj.timing_mode,
+        "timer_warning_minutes": obj.timer_warning_minutes,
         "opens_at": obj.opens_at,
         "closes_at": obj.closes_at,
         "closed": obj.closed,
-        "allow_early_submission": obj.allow_early_submission,
+        "allow_early_submission": obj.allow_early_submission or obj.timing_mode == "untimed",
         "start_mode": obj.start_mode,
         "unified_started_at": obj.unified_started_at,
         "class_paused": obj.class_paused_at is not None,
@@ -177,7 +180,7 @@ def delivery_data(obj, private=False):
                 "seb_options": obj.seb_options,
                 "seb_config_revision": obj.seb_config_revision,
                 "seb_effective_settings": seb.effective_preview(obj),
-                "seb_locked": obj.attempts.exists(),
+                "seb_locked": Attempt.all_objects.filter(delivery=obj).exists(),
                 "attempt_count": obj.attempts.count(),
                 "submitted_count": obj.attempts.filter(status="submitted").count(),
                 "launch_url": f"{settings.PUBLIC_ORIGIN}/join/{obj.pk}",
@@ -203,6 +206,8 @@ def attempt_data(obj, private=False):
         "last_seen": obj.last_seen,
         "submitted_at": obj.submitted_at,
         "answers": obj.answers,
+        "essay_documents": obj.essay_documents,
+        "annotations": obj.annotations,
         "flags": obj.flags,
         "questions": public_questions(questions),
         "released": obj.delivery.released,
@@ -222,14 +227,18 @@ def attempt_data(obj, private=False):
             result["questions"] = [
                 {k: v for k, v in q.items() if k != "rubric"} for q in questions
             ]
-    if obj.status == "submitted" and not private:
+    if obj.status in ("submitted", "saved") and not private:
         result["recovery_code"] = recovery.code(obj)
+        if obj.status == "saved":
+            result["resume_code"] = lifecycle.numeric_code(obj)
     result.update(proctor.live_state(obj, timezone.now()))
-    if not private and proctor.state(obj) in ("waiting", "paused", "not_started"):
+    if not private and proctor.state(obj) in ("waiting", "paused", "not_started", "saving", "saved"):
         result.update(questions=[], total=0)
     if private:
         result.update(
             {
+                "deleted_at": obj.deleted_at,
+                "eligible_actions": {action: lifecycle.eligibility(obj, action) for action in ("add_time", "remove_time", "pause", "resume", "force_submit", "save_later", "release_saved", "revoke_release", "replace_code", "set_untimed", "set_timed", "unblock", "retake", "trash", "restore")},
                 "individually_paused": obj.individually_paused,
                 "last_contact": obj.last_contact,
                 "information": obj.information,
@@ -614,6 +623,9 @@ def deliveries(request):
     start_mode = data.get("start_mode", "independent")
     if start_mode not in ("independent", "unified"):
         raise ValidationError("Choose Independent start or Unified start.")
+    timing_mode = data.get("timing_mode", "timed")
+    if timing_mode not in ("timed", "untimed"):
+        raise ValidationError("Choose timed or untimed mode.")
     mode = data.get("entry_mode", "both")
     if mode not in ("account", "name", "both"):
         raise ValidationError("Choose a valid entry mode.")
@@ -658,6 +670,8 @@ def deliveries(request):
             seb_required=bool(data.get("seb_required", True)),
             seb_options=seb_options,
             seb_verification_mode=seb_mode,
+            timing_mode=timing_mode,
+            timer_warning_minutes=integer(data.get("timer_warning_minutes", 5), 1, 60, "Timer warning"),
             duration_minutes=integer(
                 data.get("duration_minutes", 45), 1, 1440, "Duration"
             ),
@@ -699,7 +713,7 @@ def delivery_detail(request, code):
         )
         editing_config = bool(config_fields.intersection(data))
         if editing_config:
-            if d.attempts.exists():
+            if Attempt.all_objects.filter(delivery=d).exists():
                 raise ValidationError(
                     "SEB settings are locked after the first attempt starts. Create a new delivery to change them."
                 )
@@ -763,6 +777,32 @@ def delivery_detail(request, code):
                 if type(data[field]) is not bool:
                     raise ValidationError(f"{field} must be a boolean.")
                 setattr(d, field, data[field])
+        if "timing_mode" in data:
+            if data["timing_mode"] not in ("timed", "untimed"):
+                raise ValidationError("Choose timed or untimed mode.")
+            if d.attempts.exists():
+                raise ValidationError("Use individual student timing actions after attempts exist.")
+            d.timing_mode = data["timing_mode"]
+        if "timer_warning_minutes" in data:
+            d.timer_warning_minutes = integer(data["timer_warning_minutes"], 1, 60, "Timer warning")
+        if "closes_at" in data:
+            value = data["closes_at"]
+            close = parse_datetime(value) if isinstance(value, str) and value else None
+            if value and (not close or timezone.is_naive(close)):
+                raise ValidationError("Closing time must include a timezone.")
+            if close and d.opens_at and close <= d.opens_at:
+                raise ValidationError("Closing time must follow opening time.")
+            d.closes_at = close
+            attempts = list(d.attempts.select_for_update().filter(status__in=lifecycle.NONTERMINAL).order_by("pk"))
+            for attempt in attempts:
+                attempt.hard_close_at = close
+                if attempt.status == "running":
+                    if attempt.timing_mode == "untimed" or proctor.state(attempt) == "paused":
+                        attempt.deadline = close
+                    elif close and attempt.deadline:
+                        attempt.deadline = min(close, attempt.deadline)
+                attempt.control_revision += 1
+            Attempt.objects.bulk_update(attempts, ["hard_close_at", "deadline", "control_revision"])
         d.save()
         audit(
             user, "delivery.seb_update" if editing_config else "delivery.update", d.pk
@@ -895,11 +935,11 @@ def enter(request, code):
                     student=None, session_key=request.session.session_key
                 )
             limit, extra = d.max_attempts, 0
-        running = previous.filter(status__in=proctor.ACTIVE).select_for_update().first()
+        running = previous.filter(status__in=lifecycle.NONTERMINAL).select_for_update().first()
         if running:
             running.delivery = d
             proctor.expire(running, timezone.now())
-        if running and running.status in proctor.ACTIVE:
+        if running and running.status in lifecycle.NONTERMINAL:
             if running.blocked:
                 raise PermissionDenied(
                     "This attempt is blocked. Ask your teacher to unlock it."
@@ -911,9 +951,11 @@ def enter(request, code):
             first = text(request.data.get("first_name"), "First name", 100)
             last = text(request.data.get("last_name"), "Last name", 100)
         if previous.exclude(status="not_started").count() >= limit:
-            raise PermissionDenied(
-                "Attempt limit reached. Ask your teacher for a retake."
-            )
+            grant = previous.select_for_update().filter(retake_credits__gt=0).order_by("started_at").first() if student is None else None
+            if not grant:
+                raise PermissionDenied("Attempt limit reached. Ask your teacher for a retake.")
+            grant.retake_credits -= 1
+            lifecycle.save_control(grant)
         info = request.data.get("information", {})
         if not isinstance(info, dict):
             raise ValidationError("Invalid information fields.")
@@ -944,12 +986,13 @@ def enter(request, code):
             information[field["id"]] = value
         token = secrets.token_urlsafe(24)
         now = timezone.now()
-        cutoff = d.closes_at + timedelta(minutes=extra) if d.closes_at else None
+        is_untimed = d.timing_mode == "untimed" or (mode == "account" and allowance and allowance.untimed)
+        cutoff = d.closes_at + timedelta(minutes=0 if is_untimed else extra) if d.closes_at else None
         waiting = (
             (d.start_mode == "unified" and not d.unified_started_at)
             or d.class_paused_at is not None
         )
-        if d.shared_deadline and d.shared_deadline <= (d.class_paused_at or now):
+        if not is_untimed and d.shared_deadline and d.shared_deadline <= (d.class_paused_at or now):
             raise PermissionDenied("The shared exam time has ended.")
         attempt = Attempt(
             delivery=d,
@@ -958,6 +1001,7 @@ def enter(request, code):
             last_name=last,
             information=information,
             recovery_hash=hashlib.sha256(token.encode()).hexdigest(),
+            timing_mode="untimed" if is_untimed else "timed",
             deadline=d.closes_at,
             hard_close_at=cutoff,
             accommodation_minutes=extra,
@@ -990,7 +1034,7 @@ def recover(request, code):
             raise PermissionDenied("Invalid recovery code.")
         a.delivery = d
         proctor.expire(a, timezone.now())
-        if a.status in proctor.ACTIVE:
+        if a.status in lifecycle.NONTERMINAL:
             seb.verify(request, d)
         if a.blocked and a.status in proctor.ACTIVE:
             raise PermissionDenied(
@@ -1004,7 +1048,7 @@ def recover(request, code):
 @permission_classes([AllowAny])
 def attempt_action(request, pk, action):
     with transaction.atomic():
-        if action == "assistance":
+        if action in ("assistance", "checkpoint", "resume"):
             # Message IDs must commit in delivery order for cursor-based chat.
             # Take locks in the same delivery -> attempt order as teacher commands.
             delivery_id = get_object_or_404(Attempt.objects.only("delivery_id"), pk=pk).delivery_id
@@ -1022,7 +1066,7 @@ def attempt_action(request, pk, action):
             raise PermissionDenied("Sign in again or recover this attempt.")
         now = timezone.now()
         proctor.expire(a, now)
-        if a.status in proctor.ACTIVE:
+        if a.status in lifecycle.NONTERMINAL:
             if a.blocked:
                 raise PermissionDenied(
                     "This attempt is blocked. Ask your teacher to unlock it."
@@ -1036,6 +1080,24 @@ def attempt_action(request, pk, action):
                 return Response(
                     {"detail": str(error.detail), "blocked": True}, status=403
                 )
+        if action == "resume":
+            lifecycle.resume(a, now)
+            return Response(attempt_data(a))
+        if action == "checkpoint":
+            if a.status != "saving":
+                return Response(attempt_data(a), status=200 if a.status == "saved" and a.checkpoint_confirmed else 409)
+            if request.data.get("revision") != a.revision or request.data.get("control_revision") != a.control_revision:
+                return Response({"detail": "A newer save exists; retain your device copy and ask your teacher.", "revision": a.revision}, status=409)
+            a.answers = validate_answers(request.data.get("answers", a.answers), a.delivery.version.payload["questions"])
+            apply_documents(a, request.data)
+            flags = request.data.get("flags", a.flags)
+            valid_ids = {q["id"] for q in a.delivery.version.payload["questions"]}
+            if not isinstance(flags, list) or any(not isinstance(key, str) or key not in valid_ids for key in flags):
+                raise ValidationError("Invalid flags.")
+            a.flags = list(dict.fromkeys(flags))
+            a.revision += 1
+            lifecycle.settle_checkpoint(a, now, confirmed=True)
+            return Response(attempt_data(a))
         if action in ("live", "assistance"):
             if action == "assistance":
                 if a.status not in proctor.ACTIVE:
@@ -1078,7 +1140,7 @@ def attempt_action(request, pk, action):
                 },
                 status=409,
             )
-        if action == "submit" and not a.delivery.allow_early_submission:
+        if action == "submit" and not a.delivery.allow_early_submission and a.timing_mode != "untimed":
             return Response({
                 "detail": "Submission is available when your exam time ends.",
                 **proctor.live_state(a, now),
@@ -1094,6 +1156,7 @@ def attempt_action(request, pk, action):
         ):
             raise ValidationError("Invalid review flags.")
         a.flags = list(dict.fromkeys(flags))
+        apply_documents(a, request.data)
         a.revision += 1
         a.last_contact = now
         a.save()
@@ -1116,7 +1179,7 @@ def monitor(request, code):
                 "delivery": delivery_data(d, True),
                 "attempts": [
                     attempt_data(a, True)
-                    for a in d.attempts.select_related("student").order_by(
+                    for a in (Attempt.all_objects.filter(delivery=d, deleted_at__isnull=False) if request.query_params.get("trash") == "1" else d.attempts.all()).select_related("student").order_by(
                         "last_name", "started_at"
                     )
                 ],
@@ -1126,6 +1189,8 @@ def monitor(request, code):
     student = get_object_or_404(Student, pk=sid)
     if not d.roster or not d.roster.students.filter(pk=student.pk).exists():
         raise ValidationError("Student must belong to the assigned roster.")
+    if type(request.data.get("untimed", False)) is not bool:
+        raise ValidationError("Untimed accommodation must be a boolean.")
     Allowance.objects.update_or_create(
         delivery=d,
         student=student,
@@ -1136,6 +1201,7 @@ def monitor(request, code):
             "extra_minutes": integer(
                 request.data.get("extra_minutes", 0), 0, 1440, "Extra time"
             ),
+            **({"untimed": request.data["untimed"]} if "untimed" in request.data else {}),
         },
     )
     audit(user, "delivery.accommodation", d.pk)
@@ -1366,13 +1432,15 @@ def proctor_controls(request, code):
                     "id": a.pk, "first_name": a.first_name, "last_name": a.last_name,
                     "username": a.student.username if a.student else "",
                     "started_at": a.started_at,
+                    "control_revision": a.control_revision,
+                    "timing_mode": a.timing_mode,
                     "last_seen": a.last_seen,
                     "answered_count": sum(bool(v) for v in a.answers.values()),
                     "live_state": proctor.state(a), "last_contact": a.last_contact,
                     "hand_raised_at": a.hand_raised_at if a.status in proctor.ACTIVE else None,
                     "individually_paused": a.individually_paused, "blocked": a.blocked,
                 }
-                for a in d.attempts.select_related("student").order_by("last_name", "started_at")
+                for a in (Attempt.all_objects.filter(delivery=d, deleted_at__isnull=False) if request.query_params.get("trash") == "1" else d.attempts.all()).select_related("student").order_by("last_name", "started_at")
             ],
             "announcements": proctor.message_page(
                 d, after=chat_cursor(request.query_params.get("announcements_after")),
@@ -1383,7 +1451,7 @@ def proctor_controls(request, code):
                 after=chat_cursor(request.query_params.get("conversation_after")),
                 before=chat_cursor(request.query_params.get("conversation_before")),
             ) if selected else {"items": [], "older_before": None},
-            "allow_early_submission": d.allow_early_submission,
+            "allow_early_submission": d.allow_early_submission or d.timing_mode == "untimed",
             "conversation_attempt": selected.pk if selected else None,
         })
 
@@ -1470,7 +1538,7 @@ def update_class(delivery, action, attempts, payload):
         ) or not seb.is_ready(delivery):
             raise ValidationError("The delivery must be open and ready to start.")
         delivery.unified_started_at = now
-        delivery.shared_deadline = now + timedelta(minutes=delivery.duration_minutes)
+        delivery.shared_deadline = now + timedelta(minutes=delivery.duration_minutes) if delivery.timing_mode != "untimed" else None
         delivery.closed = True
     elif action == "pause_class":
         if delivery.start_mode == "unified" and not delivery.unified_started_at:
@@ -1485,8 +1553,8 @@ def update_class(delivery, action, attempts, payload):
             delivery.shared_deadline += now - delivery.class_paused_at
         delivery.class_paused_at = None
     else:
-        if not any(a.status == "running" for a in attempts):
-            raise ValidationError("There are no in-progress attempts to extend.")
+        if not any(a.status == "running" and a.timing_mode != "untimed" for a in attempts):
+            raise ValidationError("There are no timed in-progress attempts to extend.")
         if delivery.shared_deadline and delivery.shared_deadline > (delivery.class_paused_at or now):
             delivery.shared_deadline += timedelta(minutes=payload["minutes"])
 
@@ -1500,6 +1568,8 @@ def update_class(delivery, action, attempts, payload):
                 continue
         elif attempt.status == "running":
             if action == "extend_class":
+                if attempt.timing_mode == "untimed":
+                    continue
                 proctor.extend(attempt, payload["minutes"], now)
             else:
                 proctor.transition(
@@ -1509,7 +1579,7 @@ def update_class(delivery, action, attempts, payload):
             continue
         changed.append(attempt)
     Attempt.objects.bulk_update(changed, [
-        "status", "started_at", "deadline", "hard_close_at", "paused_time", "control_revision",
+        "status", "started_at", "deadline", "hard_close_at", "paused_time", "paused_at", "control_revision",
     ], batch_size=100)
 
 
@@ -1529,12 +1599,12 @@ def recovery_action(request, pk, action):
             request.session.get("exam_attempts", {}).get(str(pk))
             and attempt.session_key == request.session.session_key
         )
-        if not owner and not (bound and attempt.status == "submitted"):
+        if not owner and not (bound and attempt.status in ("submitted", "saved")):
             raise PermissionDenied("Recovery details are available after submission or from your teacher.")
         if action == "code":
             if owner:
                 audit(request.user, "recovery.view", pk)
-            return Response({"recovery_code": recovery.code(attempt)})
+            return Response({"recovery_code": recovery.code(attempt), "resume_code": lifecycle.numeric_code(attempt) if attempt.status == "saved" else None})
         if action == "email":
             if not bound or attempt.status != "submitted":
                 raise PermissionDenied("Submit this attempt before emailing the code.")
@@ -1595,7 +1665,9 @@ def redeem_ticket(request, code):
             raise PermissionDenied("This recovery link has expired or was already used. Ask your teacher for a fresh QR.")
         a = Attempt.objects.select_for_update(of=("self",)).select_related("delivery__version").get(pk=ticket.attempt_id)
         proctor.expire(a, timezone.now())
-        if a.status in proctor.ACTIVE:
+        if a.deleted_at:
+            raise PermissionDenied("This attempt is unavailable.")
+        if a.status in lifecycle.NONTERMINAL:
             seb.verify(request, a.delivery)
             if a.blocked:
                 raise PermissionDenied("Ask your proctor to unlock this attempt before recovering.")

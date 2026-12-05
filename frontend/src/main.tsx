@@ -1,3 +1,14 @@
+import { StudentAttempts } from "./StudentAttempts";
+import { EssayEditor, RichContent } from "./EssayEditor";
+import { BusyOverlay } from "./BusyOverlay";
+import {
+  QuestionAnnotations,
+  AnnotatedText,
+  EliminationButton,
+  EliminationToggle,
+  LineReader,
+  useQuestionTools,
+} from "./QuestionTools";
 import { ReceiptRecovery } from "./ReceiptRecovery";
 import { StudentChat } from "./Chat";
 import { createRefreshLoop, mergeMessages, refreshInterval } from "./adaptive";
@@ -69,6 +80,7 @@ import {
   type InfoField,
   type Grade,
   type Answer,
+  type EssayDocument,
   questionNames,
   newQuestion,
 } from "./types";
@@ -83,6 +95,7 @@ import {
   mergeAcknowledgement,
   mergeDraftAcknowledgement,
   sameAnswers,
+  sameWorkingState,
 } from "./sync";
 
 type User = { id: number; name: string; email: string; verified: boolean };
@@ -140,17 +153,20 @@ function Field({
   label,
   children,
   hint,
+  grouped = false,
 }: {
   label: string;
   children: ReactNode;
   hint?: string;
+  grouped?: boolean;
 }) {
+  const Container = grouped ? "div" : "label";
   return (
-    <label className="field">
+    <Container className="field">
       <span>{label}</span>
       {children}
       {hint && <small>{hint}</small>}
-    </label>
+    </Container>
   );
 }
 function PageHeader({
@@ -177,28 +193,52 @@ function useResource<T>(path: string, poll = 0) {
   const [error, setError] = useState("");
   const flight = React.useRef<Promise<void> | null>(null);
   const requestPath = React.useRef(path);
-  if (requestPath.current !== path) { requestPath.current = path; flight.current = null; }
+  if (requestPath.current !== path) {
+    requestPath.current = path;
+    flight.current = null;
+  }
   const reload = useCallback(() => {
     if (flight.current) return flight.current;
     const request = (async () => {
       const controller = new AbortController();
       const timeout = window.setTimeout(() => controller.abort(), 10000);
       try {
-        const result = await api<T>(path, undefined, undefined, controller.signal);
-        if (requestPath.current === path) { setData(result); setError(""); }
-      } catch (e) { if (requestPath.current === path) setError(errorText(e)); throw e; }
-      finally { window.clearTimeout(timeout); }
+        const result = await api<T>(
+          path,
+          undefined,
+          undefined,
+          controller.signal,
+        );
+        if (requestPath.current === path) {
+          setData(result);
+          setError("");
+        }
+      } catch (e) {
+        if (requestPath.current === path) setError(errorText(e));
+        throw e;
+      } finally {
+        window.clearTimeout(timeout);
+      }
     })();
     flight.current = request;
-    void request.finally(() => { if (flight.current === request) flight.current = null; }).catch(() => {});
+    void request
+      .finally(() => {
+        if (flight.current === request) flight.current = null;
+      })
+      .catch(() => {});
     return request;
   }, [path]);
   useEffect(() => {
     if (poll < 0) return;
     setData(null);
-    const loop = createRefreshLoop({ run: reload, interval: () => poll,
-      active: () => !document.hidden && navigator.onLine });
-    const wake = () => { if (poll) loop.wake(); };
+    const loop = createRefreshLoop({
+      run: reload,
+      interval: () => poll,
+      active: () => !document.hidden && navigator.onLine,
+    });
+    const wake = () => {
+      if (poll) loop.wake();
+    };
     if (poll) loop.wake();
     else void reload().catch(() => {});
     window.addEventListener("online", wake);
@@ -243,6 +283,7 @@ function AsyncForm({
     >
       {children}
       {error && <Notice>{error}</Notice>}
+      {busy && <BusyOverlay label={label + "…"} />}
       <button className="primary" type="submit" disabled={busy}>
         {busy ? "Saving…" : label}
       </button>
@@ -866,12 +907,17 @@ function QuestionResponse({
   value,
   onChange,
   disabled = false,
+  essayDocument,
+  onEssayChange,
 }: {
   q: Question;
   value: Answer | undefined;
   onChange: (v: Answer) => void;
   disabled?: boolean;
+  essayDocument?: EssayDocument;
+  onEssayChange?: (document: EssayDocument, text: string) => void;
 }) {
+  const tools = useQuestionTools();
   return (
     <div className="response">
       {q.image && (
@@ -890,40 +936,65 @@ function QuestionResponse({
               : "one answer"}
           </legend>
           {q.options?.map((option, i) => (
-            <label
-              className={
-                "option " +
-                (Array.isArray(value) && value.includes(i) ? "chosen" : "")
-              }
-              key={i}
-            >
-              <input
-                type={q.type === "multiple_select" ? "checkbox" : "radio"}
-                name={"q-" + q.id}
-                checked={Array.isArray(value) && value.includes(i)}
-                onChange={() =>
-                  onChange(
-                    q.type === "multiple_select"
-                      ? Array.isArray(value) && value.includes(i)
-                        ? value.filter((v) => v !== i)
-                        : [...(Array.isArray(value) ? value : []), i]
-                      : [i],
-                  )
+            <div className="option-row" key={i}>
+              <label
+                className={
+                  "option " +
+                  (tools?.annotation.eliminated?.includes(i)
+                    ? "eliminated "
+                    : "") +
+                  (Array.isArray(value) && value.includes(i) ? "chosen" : "")
                 }
-              />
-              <span className="option-letter">
-                {String.fromCharCode(65 + i)}
-              </span>
-              <span>{option || "Untitled option"}</span>
-            </label>
+                key={i}
+              >
+                <input
+                  type={q.type === "multiple_select" ? "checkbox" : "radio"}
+                  name={"q-" + q.id}
+                  checked={Array.isArray(value) && value.includes(i)}
+                  onChange={() => {
+                    tools?.restoreChoice(i);
+                    onChange(
+                      q.type === "multiple_select"
+                        ? Array.isArray(value) && value.includes(i)
+                          ? value.filter((v) => v !== i)
+                          : [...(Array.isArray(value) ? value : []), i]
+                        : [i],
+                    );
+                  }}
+                />
+                <span className="option-letter">
+                  {String.fromCharCode(65 + i)}
+                </span>
+                <span>
+                  <AnnotatedText
+                    text={option || "Untitled option"}
+                    target={"option:" + i}
+                  />
+                </span>
+              </label>
+              <EliminationButton index={i} />
+            </div>
           ))}
         </fieldset>
       ) : (
-        <Field label={q.type === "essay" ? "Your response" : "Your answer"}>
-          {q.type === "short" || q.type === "essay" ? (
+        <Field
+          label={q.type === "essay" ? "Your response" : "Your answer"}
+          grouped={q.type === "essay"}
+        >
+          {q.type === "essay" ? (
+            <EssayEditor
+              key={q.id}
+              document={essayDocument}
+              plain={typeof value === "string" ? value : ""}
+              disabled={disabled}
+              onChange={(doc, text) =>
+                onEssayChange ? onEssayChange(doc, text) : onChange(text)
+              }
+            />
+          ) : q.type === "short" ? (
             <textarea
               disabled={disabled}
-              rows={q.type === "essay" ? 9 : 4}
+              rows={4}
               value={typeof value === "string" ? value : ""}
               onChange={(e) => onChange(e.target.value)}
               maxLength={50000}
@@ -951,8 +1022,11 @@ function TestEditor() {
   const [draft, setDraft] = useState<TestRecord | null>(null);
   const [index, setIndex] = useState(0);
   const [progress, setProgress] = useState<Record<string, LiveStudent>>({});
-  const updateProgress = useCallback((attempts: LiveStudent[]) =>
-    setProgress(Object.fromEntries(attempts.map((a) => [a.id, a]))), []);
+  const updateProgress = useCallback(
+    (attempts: LiveStudent[]) =>
+      setProgress(Object.fromEntries(attempts.map((a) => [a.id, a]))),
+    [],
+  );
   const [tab, setTab] = useSearchParams();
   const [saved, setSaved] = useState("");
   const [err, setErr] = useState("");
@@ -1031,6 +1105,7 @@ function TestEditor() {
   };
   return (
     <>
+      {saving && <BusyOverlay label="Saving test changes…" />}
       {blocker.state === "blocked" && (
         <section
           className="notice info"
@@ -1326,6 +1401,7 @@ function TestEditor() {
                             if (!file) return;
                             const form = new FormData();
                             form.append("file", file);
+                            setSaving(true);
                             try {
                               const result = await api<{ url: string }>(
                                 `/tests/${id}/media`,
@@ -1334,6 +1410,8 @@ function TestEditor() {
                               update({ image: result.url });
                             } catch (x) {
                               setErr(errorText(x));
+                            } finally {
+                              setSaving(false);
                             }
                           }}
                         />
@@ -1720,8 +1798,11 @@ function RosterDetail() {
     password: string;
   } | null>(null);
   const [progress, setProgress] = useState<Record<string, LiveStudent>>({});
-  const updateProgress = useCallback((attempts: LiveStudent[]) =>
-    setProgress(Object.fromEntries(attempts.map((a) => [a.id, a]))), []);
+  const updateProgress = useCallback(
+    (attempts: LiveStudent[]) =>
+      setProgress(Object.fromEntries(attempts.map((a) => [a.id, a]))),
+    [],
+  );
   const [tab, setTab] = useSearchParams();
   const [err, setErr] = useState("");
   if (error) return <Notice>{error}</Notice>;
@@ -2004,7 +2085,11 @@ function DeliveryList() {
                           : "Open"}
                   </span>
                 </td>
-                <td data-label="Duration">{d.duration_minutes} min</td>
+                <td data-label="Duration">
+                  {d.timing_mode === "untimed"
+                    ? "Untimed"
+                    : d.duration_minutes + " min"}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -2031,6 +2116,8 @@ function CreateDelivery() {
   const [seb, setSeb] = useState(true);
   const [sebDraft, setSebDraft] = useState(emptySebDraft);
   const [duration, setDuration] = useState(45);
+  const [timingMode, setTimingMode] = useState("timed");
+  const [timerWarning, setTimerWarning] = useState(5);
   const [startMode, setStartMode] = useState("independent");
   const [attempts, setAttempts] = useState(1);
   const [opens, setOpens] = useState("");
@@ -2063,6 +2150,8 @@ function CreateDelivery() {
                 seb_required: seb,
                 ...(seb ? configurationPayload(sebDraft) : {}),
                 duration_minutes: duration,
+                timing_mode: timingMode,
+                timer_warning_minutes: timerWarning,
                 start_mode: startMode,
                 max_attempts: attempts,
                 opens_at: opens ? new Date(opens).toISOString() : null,
@@ -2111,8 +2200,8 @@ function CreateDelivery() {
             <span>
               <strong>Require Safe Exam Browser</strong>
               <small>
-                Windows, macOS, and iOS/iPadOS. Configure the exam here; Automatic
-                mode needs no manual keys.
+                Windows, macOS, and iOS/iPadOS. Configure the exam here;
+                Automatic mode needs no manual keys.
               </small>
             </span>
           </label>
@@ -2221,24 +2310,47 @@ function CreateDelivery() {
           <button
             type="button"
             onClick={() =>
-              setFields([
-                ...fields,
-                { id: newId(), label: "", type: "text" },
-              ])
+              setFields([...fields, { id: newId(), label: "", type: "text" }])
             }
           >
             <Plus size={16} />
             Add optional field
           </button>
           <h2>Timing and attempts</h2>
+          <div className="form-row">
+            <Field label="Timing mode">
+              <select
+                value={timingMode}
+                onChange={(e) => setTimingMode(e.target.value)}
+              >
+                <option value="timed">Timed</option>
+                <option value="untimed">Untimed</option>
+              </select>
+            </Field>
+            <Field label="Mandatory red timer warning (minutes)">
+              <input
+                type="number"
+                min={1}
+                max={60}
+                value={timerWarning}
+                onChange={(e) => setTimerWarning(Number(e.target.value))}
+                required
+              />
+            </Field>
+          </div>
           <Field label="How students start">
-            <select value={startMode} onChange={(event) => setStartMode(event.target.value)}>
+            <select
+              value={startMode}
+              onChange={(event) => setStartMode(event.target.value)}
+            >
               <option value="independent">Independent start</option>
               <option value="unified">Unified start</option>
             </select>
-            <small>{startMode === "unified"
-              ? "Students wait in a lobby until you start the exam for the class."
-              : "Each student’s timer starts when they enter."}</small>
+            <small>
+              {startMode === "unified"
+                ? "Students wait in a lobby until you start the exam for the class."
+                : "Each student’s timer starts when they enter."}
+            </small>
           </Field>
           <div className="form-row">
             <Field label="Duration in minutes">
@@ -2246,7 +2358,8 @@ function CreateDelivery() {
                 type="number"
                 min={1}
                 max={1440}
-                required
+                required={timingMode === "timed"}
+                disabled={timingMode === "untimed"}
                 value={duration}
                 onChange={(e) => setDuration(Number(e.target.value))}
               />
@@ -2289,6 +2402,81 @@ function CreateDelivery() {
     </>
   );
 }
+function DeliveryTimingSettings({
+  delivery,
+  reload,
+}: {
+  delivery: Delivery;
+  reload: () => Promise<void>;
+}) {
+  const [warning, setWarning] = useState(delivery.timer_warning_minutes || 5);
+  const [mode, setMode] = useState(delivery.timing_mode || "timed");
+  const localDate = (value: string | null) =>
+    value
+      ? new Date(
+          Date.parse(value) - new Date(value).getTimezoneOffset() * 60000,
+        )
+          .toISOString()
+          .slice(0, 16)
+      : "";
+  const [closes, setCloses] = useState(localDate(delivery.closes_at));
+  return (
+    <>
+      <h2>Timing and timer visibility</h2>
+      <AsyncForm
+        label="Save timing settings"
+        submit={async () => {
+          await api(
+            "/deliveries/" + delivery.id,
+            {
+              timer_warning_minutes: warning,
+              closes_at: closes ? new Date(closes).toISOString() : null,
+              ...(!delivery.attempt_count ? { timing_mode: mode } : {}),
+            },
+            "PATCH",
+          );
+          await reload();
+        }}
+      >
+        <div className="form-row">
+          <Field label="Timing mode">
+            <select
+              value={mode}
+              disabled={!!delivery.attempt_count}
+              onChange={(e) => setMode(e.target.value as "timed" | "untimed")}
+            >
+              <option value="timed">Timed</option>
+              <option value="untimed">Untimed</option>
+            </select>
+            <small>
+              After entry, use student actions to change individual timing.
+            </small>
+          </Field>
+          <Field label="Mandatory red warning (minutes)">
+            <input
+              type="number"
+              min={1}
+              max={60}
+              value={warning}
+              required
+              onChange={(e) => setWarning(Number(e.target.value))}
+            />
+          </Field>
+          <Field label="Scheduled closing time">
+            <input
+              type="datetime-local"
+              value={closes}
+              onChange={(e) => setCloses(e.target.value)}
+            />
+            <small>
+              Saved attempts cannot resume after this time until you extend it.
+            </small>
+          </Field>
+        </div>
+      </AsyncForm>
+    </>
+  );
+}
 function DeliveryMonitor() {
   const { id } = useParams();
   const { data, error, reload } = useResource<{
@@ -2296,8 +2484,11 @@ function DeliveryMonitor() {
     attempts: Attempt[];
   }>("/deliveries/" + id + "/monitor", 0);
   const [progress, setProgress] = useState<Record<string, LiveStudent>>({});
-  const updateProgress = useCallback((attempts: LiveStudent[]) =>
-    setProgress(Object.fromEntries(attempts.map((a) => [a.id, a]))), []);
+  const updateProgress = useCallback(
+    (attempts: LiveStudent[]) =>
+      setProgress(Object.fromEntries(attempts.map((a) => [a.id, a]))),
+    [],
+  );
   const [tab, setTab] = useSearchParams();
   const [err, setErr] = useState("");
   const [selected, setSelected] = useState<Attempt | null>(null);
@@ -2305,6 +2496,7 @@ function DeliveryMonitor() {
   const [student, setStudent] = useState("");
   const [retakes, setRetakes] = useState(2);
   const [extra, setExtra] = useState(0);
+  const [untimedAccommodation, setUntimedAccommodation] = useState(false);
   const { data: rosters } = useResource<Roster[]>("/rosters");
   const [students, setStudents] = useState<Roster["students"]>([]);
   const [supervisor, setSupervisor] = useState(
@@ -2333,7 +2525,7 @@ function DeliveryMonitor() {
       </div>
       <PageHeader
         title={d.title}
-        description={`Test version ${d.version}, ${d.question_count} questions, ${d.duration_minutes} minutes`}
+        description={`Test version ${d.version}, ${d.question_count} questions, ${d.timing_mode === "untimed" ? "Untimed" : d.duration_minutes + " min"}utes`}
       >
         <a className="button" href={"/api/v1/deliveries/" + id + "/export"}>
           <Download size={16} />
@@ -2383,7 +2575,16 @@ function DeliveryMonitor() {
         </div>
         <div>
           <span>Delivery</span>
-          <strong>
+          <strong
+            className={
+              "badge " +
+              (d.closed
+                ? "status-closed"
+                : d.ready
+                  ? "status-ready"
+                  : "status-waiting")
+            }
+          >
             {d.closed ? "Closed" : d.ready ? "Ready" : "Setup needed"}
           </strong>
         </div>
@@ -2429,7 +2630,14 @@ function DeliveryMonitor() {
       </div>
       {current === "progress" ? (
         <>
-          {!selected && <TeacherProctor key={d.id} delivery={d} onChange={reload} onProgress={updateProgress} />}
+          {!selected && (
+            <TeacherProctor
+              key={d.id}
+              delivery={d}
+              onChange={reload}
+              onProgress={updateProgress}
+            />
+          )}
           {!d.ready && (
             <Notice kind="info">
               Finish Strict verification setup before sharing this delivery with
@@ -2483,13 +2691,16 @@ function DeliveryMonitor() {
                     )}
                     <div className="student-answer">
                       <strong>Student response</strong>
-                      <p>
-                        {Array.isArray(selected.answers[q.id])
-                          ? (selected.answers[q.id] as number[])
-                              .map((n) => q.options?.[n])
-                              .join("; ") || "No answer"
-                          : selected.answers[q.id] || "No answer"}
-                      </p>
+                      <RichContent
+                        document={selected.essay_documents?.[q.id]}
+                        plain={
+                          Array.isArray(selected.answers[q.id])
+                            ? (selected.answers[q.id] as number[])
+                                .map((n) => q.options?.[n])
+                                .join("; ")
+                            : String(selected.answers[q.id] || "")
+                        }
+                      />
                     </div>
                     <div className="form-row">
                       <Field label="Points awarded">
@@ -2535,115 +2746,17 @@ function DeliveryMonitor() {
                 ))}
               </AsyncForm>
             </section>
-          ) : attempts.length ? (
-            <table>
-              <thead>
-                <tr>
-                  <th>Student</th>
-                  <th>Progress</th>
-                  <th>Last saved</th>
-                  <th>Marks</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {attempts.map((a) => (
-                  <tr key={a.id}>
-                    <td>
-                      <strong>
-                        {a.first_name} {a.last_name}
-                      </strong>
-                      <small>{a.username}</small>
-                    </td>
-                    <td data-label="Progress">
-                      <span
-                        className={
-                          "badge " +
-                          (a.blocked
-                            ? "warning"
-                            : a.status === "submitted"
-                              ? "success"
-                              : "")
-                        }
-                      >
-                        {a.blocked
-                          ? "Blocked"
-                          : a.status === "submitted"
-                            ? "Submitted"
-                            : a.live_state === "waiting" ? "Waiting"
-                            : a.live_state === "paused" ? "Paused"
-                            : a.live_state === "not_started" ? "Did not start"
-                            : `${progress[a.id]?.answered_count ?? Object.values(a.answers).filter((v) => (Array.isArray(v) ? v.length : !!v.trim())).length} / ${d.question_count} answered`}
-                      </span>
-                    </td>
-                    <td data-label="Last saved">{formatDate(progress[a.id]?.last_seen || a.last_seen)}</td>
-                    <td data-label="Marks">
-                      {a.status === "submitted"
-                        ? `${a.score} / ${a.total}${a.grading_complete ? "" : " (needs grading)"}`
-                        : "In progress"}
-                    </td>
-                    <td>
-                      <div className="actions">
-                        {a.status === "submitted" ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelected(a);
-                              setGrades(copyJSON(a.grades || {}));
-                            }}
-                          >
-                            Review & grade
-                          </button>
-                        ) : a.status === "running" ? (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              try {
-                                await api(
-                                  "/attempts/" + a.id + "/manage",
-                                  { extra_minutes: 5 },
-                                  "PATCH",
-                                );
-                                await reload();
-                              } catch (e) {
-                                setErr(errorText(e));
-                              }
-                            }}
-                          >
-                            Add 5 minutes
-                          </button>
-                        ) : null}
-                        {a.blocked && (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              try {
-                                await api(
-                                  "/attempts/" + a.id + "/manage",
-                                  { unblock: true },
-                                  "PATCH",
-                                );
-                                await reload();
-                              } catch (e) {
-                                setErr(errorText(e));
-                              }
-                            }}
-                          >
-                            Allow continuation
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
           ) : (
-            <Empty title="Waiting for your students">
-              <p>
-                Students appear here after they join the delivery.
-              </p>
-            </Empty>
+            <StudentAttempts
+              attempts={attempts}
+              delivery={d}
+              progress={progress}
+              reload={reload}
+              grade={(attempt) => {
+                setSelected(attempt);
+                setGrades(copyJSON(attempt.grades || {}));
+              }}
+            />
           )}
           <div className="release-bar">
             <div>
@@ -2677,6 +2790,7 @@ function DeliveryMonitor() {
               publication.
             </Notice>
           )}
+          <DeliveryTimingSettings delivery={d} reload={reload} />
           <h2>Results and access</h2>
           <label className="checkline">
             <input
@@ -2748,6 +2862,7 @@ function DeliveryMonitor() {
                   student_id: student,
                   max_attempts: retakes,
                   extra_minutes: extra,
+                  untimed: untimedAccommodation,
                 });
                 setErr("");
               }}
@@ -2766,6 +2881,14 @@ function DeliveryMonitor() {
                   ))}
                 </select>
               </Field>
+              <label className="checkline">
+                <input
+                  type="checkbox"
+                  checked={untimedAccommodation}
+                  onChange={(e) => setUntimedAccommodation(e.target.checked)}
+                />
+                Untimed accommodation
+              </label>
               <div className="form-row">
                 <Field label="Total allowed attempts">
                   <input
@@ -2819,8 +2942,8 @@ function Help() {
               requires approved Browser Exam Keys.
             </li>
             <li>
-              Test the link on Windows, macOS, and iOS/iPadOS before using it with
-              your class.
+              Test the link on Windows, macOS, and iOS/iPadOS before using it
+              with your class.
             </li>
             <li>Keep your supervisor password available during the exam.</li>
           </ol>
@@ -2855,8 +2978,8 @@ function Help() {
           </p>
           <h2>Recovery and grading</h2>
           <p>
-            Recovery codes are available after submission. Your proctor can
-            move an attempt to another session, closing access from the previous
+            Recovery codes are available after submission. Your proctor can move
+            an attempt to another session, closing access from the previous
             session.
           </p>
           <p>
@@ -2906,7 +3029,10 @@ function StudentFrame({
 }
 function Join() {
   const { id } = useParams();
-  const [ticket] = useState(() => new URLSearchParams(location.hash.slice(1)).get("recovery_ticket") || "");
+  const [ticket] = useState(
+    () =>
+      new URLSearchParams(location.hash.slice(1)).get("recovery_ticket") || "",
+  );
   const { data: d, error } = useResource<Delivery>("/deliveries/" + id);
   const [launch, setLaunch] = useState<{
     config_url: string;
@@ -2943,7 +3069,11 @@ function Join() {
           d && (
             <>
               <p>
-                {d.question_count} questions, {d.duration_minutes} minutes
+                {d.question_count} questions,{" "}
+                {d.timing_mode === "untimed"
+                  ? "Untimed"
+                  : d.duration_minutes + " min"}
+                utes
               </p>
               <dl className="details-list">
                 <div>
@@ -2965,8 +3095,14 @@ function Join() {
                   </dd>
                 </div>
               </dl>
-              {ticket && <p>Recovery ticket <code className="recovery-value">{ticket}</code>
-                Keep this one-time ticket if your SEB client asks you to recover manually.</p>}
+              {ticket && (
+                <p>
+                  Recovery ticket{" "}
+                  <code className="recovery-value">{ticket}</code>
+                  Keep this one-time ticket if your SEB client asks you to
+                  recover manually.
+                </p>
+              )}
               {d.seb_required ? (
                 <>
                   <p>
@@ -2988,7 +3124,10 @@ function Join() {
                       onClick={async () => {
                         try {
                           setLaunch(
-                            await api("/deliveries/" + id + "/launch", ticket ? { recovery_ticket: ticket } : {}),
+                            await api(
+                              "/deliveries/" + id + "/launch",
+                              ticket ? { recovery_ticket: ticket } : {},
+                            ),
                           );
                           setErr("");
                         } catch (e) {
@@ -3011,7 +3150,16 @@ function Join() {
                   </p>
                 </>
               ) : (
-                <Link className="button primary" to={"/take/" + id + (ticket ? "?recovery_ticket=" + encodeURIComponent(ticket) : "")}>
+                <Link
+                  className="button primary"
+                  to={
+                    "/take/" +
+                    id +
+                    (ticket
+                      ? "?recovery_ticket=" + encodeURIComponent(ticket)
+                      : "")
+                  }
+                >
                   Continue to student entry
                 </Link>
               )}
@@ -3027,10 +3175,18 @@ function Join() {
 }
 function StudentEntry() {
   const { id } = useParams();
-  const recoveryTicket = React.useRef(new URLSearchParams(location.search).get("recovery_ticket") || "");
+  const freshAttempt = React.useRef(
+    new URLSearchParams(location.search).get("new_attempt") === "1",
+  );
+  const recoveryTicket = React.useRef(
+    new URLSearchParams(location.search).get("recovery_ticket") || "",
+  );
 
   const [attempt, setAttempt] = useState<Attempt | null>(null);
-  const { data: d, error } = useResource<Delivery>("/deliveries/" + id, attempt ? -1 : 10000);
+  const { data: d, error } = useResource<Delivery>(
+    "/deliveries/" + id,
+    attempt ? -1 : 10000,
+  );
   const [mode, setMode] = useState("");
   const [first, setFirst] = useState("");
   const [last, setLast] = useState("");
@@ -3044,6 +3200,13 @@ function StudentEntry() {
   useEffect(() => {
     if (!id) return;
     let aid: string | null = null;
+    if (freshAttempt.current) {
+      try {
+        sessionStorage.removeItem("exatest-attempt-" + id);
+      } catch {}
+      setResuming(false);
+      return;
+    }
     try {
       aid = sessionStorage.getItem("exatest-attempt-" + id);
     } catch {
@@ -3057,13 +3220,20 @@ function StudentEntry() {
     }
     let active = true;
     sebProof(id)
-      .then((seb) => recoveryTicket.current
-        ? api<Attempt>("/deliveries/" + id + "/redeem", { ticket: recoveryTicket.current, seb })
-        : api<Attempt>("/attempts/" + aid + "/read", { seb }))
+      .then((seb) =>
+        recoveryTicket.current
+          ? api<Attempt>("/deliveries/" + id + "/redeem", {
+              ticket: recoveryTicket.current,
+              seb,
+            })
+          : api<Attempt>("/attempts/" + aid + "/read", { seb }),
+      )
       .then((a) => {
         if (active) {
           recoveryTicket.current = "";
-          try { sessionStorage.setItem("exatest-attempt-" + id, a.id); } catch {}
+          try {
+            sessionStorage.setItem("exatest-attempt-" + id, a.id);
+          } catch {}
           setAttempt(a);
         }
       })
@@ -3084,11 +3254,16 @@ function StudentEntry() {
     try {
       sessionStorage.setItem("exatest-attempt-" + id, a.id);
     } catch {
-      setErr("Session storage is unavailable. Your proctor can help you recover this attempt.");
+      setErr(
+        "Session storage is unavailable. Your proctor can help you recover this attempt.",
+      );
     }
     setAttempt(a);
   };
-  if (attempt) return <ExamRunner key={attempt.id} initial={attempt} onUpdate={setAttempt} />;
+  if (attempt)
+    return (
+      <ExamRunner key={attempt.id} initial={attempt} onUpdate={setAttempt} />
+    );
   return (
     <StudentFrame title={d?.title}>
       <section className="student-entry">
@@ -3106,7 +3281,12 @@ function StudentEntry() {
         )}
         {error && <Notice>{error}</Notice>}
         {err && <Notice>{err}</Notice>}
-        {d?.closed && <Notice kind="info">Entry is closed. If you already joined, sign in again or recover your attempt.</Notice>}
+        {d?.closed && (
+          <Notice kind="info">
+            Entry is closed. If you already joined, sign in again or recover
+            your attempt.
+          </Notice>
+        )}
         {resuming ? (
           <Loading />
         ) : (
@@ -3123,13 +3303,24 @@ function StudentEntry() {
                   label="Recover attempt"
                   submit={async () => {
                     const a = await api<Attempt>(
-                      "/deliveries/" + id + (recovery.includes(".") ? "/recover" : "/redeem"),
-                      { recovery_code: recovery, ticket: recovery, seb: await sebProof(id!) },
+                      "/deliveries/" +
+                        id +
+                        (recovery.includes(".")
+                          ? "/recover"
+                          : /^\d{6}$/.test(recovery)
+                            ? "/resume-code"
+                            : "/redeem"),
+                      {
+                        recovery_code: recovery,
+                        code: recovery,
+                        ticket: recovery,
+                        seb: await sebProof(id!),
+                      },
                     );
                     accept(a);
                   }}
                 >
-                  <Field label="Recovery code or one-time ticket">
+                  <Field label="Recovery code, six-digit resume code or one-time ticket">
                     <textarea
                       rows={3}
                       value={recovery}
@@ -3160,7 +3351,11 @@ function StudentEntry() {
                     </div>
                   )}
                   <AsyncForm
-                    label={d.start_mode === "unified" && !d.unified_started_at ? "Join waiting room" : "Start or resume test"}
+                    label={
+                      d.start_mode === "unified" && !d.unified_started_at
+                        ? "Join waiting room"
+                        : "Start or resume test"
+                    }
                     submit={async () => {
                       accept(
                         await api<Attempt>("/deliveries/" + id + "/enter", {
@@ -3248,10 +3443,15 @@ function StudentEntry() {
                     <div className="entry-instructions">
                       <Clock size={19} />
                       <p>
-                        You have {d.duration_minutes} minutes. {d.start_mode === "unified"
+                        You have{" "}
+                        {d.timing_mode === "untimed"
+                          ? "Untimed"
+                          : d.duration_minutes + " min"}
+                        utes.{" "}
+                        {d.start_mode === "unified"
                           ? "Your proctor starts the exam for everyone."
-                          : "Your timer starts when your attempt is created."} Unfinished work resumes
-                        with its original deadline.
+                          : "Your timer starts when your attempt is created."}{" "}
+                        Unfinished work resumes with its original deadline.
                       </p>
                     </div>
                   </AsyncForm>
@@ -3284,7 +3484,7 @@ function StudentResults() {
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [attempt, setAttempt] = useState<Attempt | null>(null);
-  if (attempt) return <Receipt initial={attempt} />;
+  if (attempt) return <Receipt initial={attempt} resultsOnly />;
   return (
     <StudentFrame title={d?.title}>
       <section className="student-entry">
@@ -3365,6 +3565,8 @@ function StudentResults() {
   );
 }
 type Pending = {
+  essay_documents?: Attempt["essay_documents"];
+  annotations?: Attempt["annotations"];
   answers: Record<string, Answer>;
   flags: string[];
   revision: number;
@@ -3386,6 +3588,8 @@ function ExamRunner({
   const dirtyRef = React.useRef(false);
   const busy = React.useRef(false);
   const [remaining, setRemaining] = useState(0);
+  const [timerHidden, setTimerHidden] = useState(false);
+  const [resumingSaved, setResumingSaved] = useState(false);
   const [review, setReview] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -3398,11 +3602,14 @@ function ExamRunner({
   const [disconnected, setDisconnected] = useState(false);
   const [liveError, setLiveError] = useState("");
   const expiryPoll = React.useRef(0);
-  const canAnswer = () => canEditAttempt(ref.current, Date.now() - lastLiveContact.current);
+  const canAnswer = () =>
+    canEditAttempt(ref.current, Date.now() - lastLiveContact.current);
   const persist = (next: Attempt) => {
     void set(key, {
       answers: next.answers,
       flags: next.flags,
+      essay_documents: next.essay_documents,
+      annotations: next.annotations,
       revision: next.revision,
     }).catch(() =>
       setErr(
@@ -3420,13 +3627,19 @@ function ExamRunner({
       .then((p) => {
         if (!active || !p || ref.current.status !== "running") return;
         if (p.revision === initial.revision) {
-          const next = { ...initial, answers: p.answers, flags: p.flags };
+          const next = {
+            ...initial,
+            answers: p.answers,
+            flags: p.flags,
+            essay_documents: p.essay_documents || initial.essay_documents,
+            annotations: p.annotations || initial.annotations,
+          };
           ref.current = next;
           setA(next);
           dirtyRef.current = true;
           setDirty(true);
           setSaveState("Restored pending answers");
-        } else if (!sameAnswers(p.answers, initial.answers)) {
+        } else if (!sameWorkingState({ ...initial, ...p }, initial)) {
           setConflict(p);
           setSaveState("Answer versions need review");
         } else void del(key);
@@ -3460,13 +3673,28 @@ function ExamRunner({
             after: ref.current.chat?.cursor,
             answers: snapshot.answers,
             flags: snapshot.flags,
+            essay_documents: snapshot.essay_documents,
+            annotations: snapshot.annotations,
             seb: await sebProof(snapshot.delivery_id),
           },
         );
         clockOffset.current =
           new Date(result.server_time).getTime() - Date.now();
         const merged = mergeAcknowledgement(ref.current, snapshot, result);
-        const next = { ...merged.attempt, chat: result.chat ? { ...result.chat, older_before: ref.current.chat?.older_before ?? result.chat.older_before } : ref.current.chat, messages: mergeMessages(ref.current.messages || [], result.chat?.items || []) };
+        const next = {
+          ...merged.attempt,
+          chat: result.chat
+            ? {
+                ...result.chat,
+                older_before:
+                  ref.current.chat?.older_before ?? result.chat.older_before,
+              }
+            : ref.current.chat,
+          messages: mergeMessages(
+            ref.current.messages || [],
+            result.chat?.items || [],
+          ),
+        };
         replace(next);
         lastLiveContact.current = Date.now();
         dirtyRef.current = merged.dirty;
@@ -3490,7 +3718,8 @@ function ExamRunner({
         setSaveState("Not saved yet");
         if (e instanceof ApiError && e.status === 423) {
           replace(applyLiveState(ref.current, e.data as LiveAttempt));
-          clockOffset.current = Date.parse(ref.current.server_time) - Date.now();
+          clockOffset.current =
+            Date.parse(ref.current.server_time) - Date.now();
           lastLiveContact.current = Date.now();
           setConfirm(false);
           setSaveState("Changes pending");
@@ -3507,7 +3736,7 @@ function ExamRunner({
               "/attempts/" + snapshot.id + "/read",
               { seb: await sebProof(snapshot.delivery_id) },
             );
-            if (latest.status === "submitted") {
+            if (latest.status === "submitted" || latest.status === "saved") {
               replace(latest);
               onUpdate(latest);
               return;
@@ -3516,6 +3745,8 @@ function ExamRunner({
             setConflict({
               answers: pendingAnswers,
               flags: snapshot.flags,
+              essay_documents: snapshot.essay_documents,
+              annotations: snapshot.annotations,
               revision: snapshot.revision,
             });
           } catch {}
@@ -3528,67 +3759,124 @@ function ExamRunner({
     },
     [conflict, key, onUpdate],
   );
-  const refreshLive = useCallback(async (signal?: AbortSignal, assistance?: Record<string, unknown>) => {
-    if (busy.current || !["waiting", "running"].includes(ref.current.status)) {
-      if (assistance) throw new Error("The exam is syncing. Please try again.");
-      return;
-    }
-    busy.current = true;
-    const snapshot = ref.current;
-    const path = "/attempts/" + snapshot.id;
-    try {
-      const seb = await sebProof(snapshot.delivery_id);
-      const live = await api<LiveAttempt>(
-        path + (assistance?.action ? "/assistance" : "/live"),
-        { ...assistance, seb,
-          after: assistance?.before ? undefined : ref.current.chat?.cursor,
-        }, undefined, signal,
-      );
-      if (signal?.aborted) return;
-      live.messages = mergeMessages(ref.current.messages || [], live.chat?.items || []);
-      if (live.chat && ref.current.chat) live.chat = { ...live.chat,
-        cursor: assistance?.before ? ref.current.chat.cursor : live.chat.cursor,
-        older_before: assistance?.before ? live.chat.older_before : ref.current.chat.older_before,
-      };
-      clockOffset.current = Date.parse(live.server_time) - Date.now();
-      lastLiveContact.current = Date.now();
-      setDisconnected(false);
-      setLiveError("");
-      if (live.status === "submitted" ||
-        (live.live_state === "running" && !snapshot.questions.length)) {
-        const latest = await api<Attempt>(path + "/read", { seb }, undefined, signal);
+  const refreshLive = useCallback(
+    async (signal?: AbortSignal, assistance?: Record<string, unknown>) => {
+      if (
+        busy.current ||
+        !["waiting", "running", "saving", "saved"].includes(ref.current.status)
+      ) {
+        if (assistance)
+          throw new Error("The exam is syncing. Please try again.");
+        return;
+      }
+      busy.current = true;
+      const snapshot = ref.current;
+      const path = "/attempts/" + snapshot.id;
+      try {
+        const seb = await sebProof(snapshot.delivery_id);
+        const live = await api<LiveAttempt>(
+          path + (assistance?.action ? "/assistance" : "/live"),
+          {
+            ...assistance,
+            seb,
+            after: assistance?.before ? undefined : ref.current.chat?.cursor,
+          },
+          undefined,
+          signal,
+        );
         if (signal?.aborted) return;
-        if (latest.status === "submitted") {
-          if (dirtyRef.current) persist(ref.current);
-          replace(latest);
-          onUpdate(latest);
-          return;
+        live.messages = mergeMessages(
+          ref.current.messages || [],
+          live.chat?.items || [],
+        );
+        if (live.chat && ref.current.chat)
+          live.chat = {
+            ...live.chat,
+            cursor: assistance?.before
+              ? ref.current.chat.cursor
+              : live.chat.cursor,
+            older_before: assistance?.before
+              ? live.chat.older_before
+              : ref.current.chat.older_before,
+          };
+        clockOffset.current = Date.parse(live.server_time) - Date.now();
+        lastLiveContact.current = Date.now();
+        setDisconnected(false);
+        setLiveError("");
+        if (
+          live.status === "submitted" ||
+          (live.status === "saved" &&
+            (snapshot.status !== "saved" ||
+              live.control_revision !== snapshot.control_revision)) ||
+          (live.live_state === "running" && !snapshot.questions.length)
+        ) {
+          const latest = await api<Attempt>(
+            path + "/read",
+            { seb },
+            undefined,
+            signal,
+          );
+          if (signal?.aborted) return;
+          if (latest.status === "submitted" || latest.status === "saved") {
+            if (dirtyRef.current) persist(ref.current);
+            dirtyRef.current = false;
+            setDirty(false);
+            replace(latest);
+            onUpdate(latest);
+            return;
+          }
+          const local = ref.current;
+          if (dirtyRef.current && local.revision !== latest.revision) {
+            setConflict({
+              answers: local.answers,
+              flags: local.flags,
+              essay_documents: local.essay_documents,
+              annotations: local.annotations,
+              revision: local.revision,
+            });
+          }
+          const sameRevision =
+            dirtyRef.current && local.revision === latest.revision;
+          replace({
+            ...latest,
+            messages: live.messages,
+            chat: live.chat,
+            ...(sameRevision
+              ? {
+                  answers: local.answers,
+                  flags: local.flags,
+                  essay_documents: local.essay_documents,
+                  annotations: local.annotations,
+                }
+              : {}),
+          });
+        } else {
+          replace(applyLiveState(ref.current, live));
         }
-        const local = ref.current;
-        if (dirtyRef.current && local.revision !== latest.revision) {
-          setConflict({ answers: local.answers, flags: local.flags, revision: local.revision });
+        if (live.live_state !== "running") setConfirm(false);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          setLiveError(
+            "This attempt is no longer available. Ask your teacher to restore it if needed.",
+          );
+          replace({
+            ...ref.current,
+            status: "unavailable",
+            blocked: true,
+            questions: [],
+          });
         }
-        const sameRevision = dirtyRef.current && local.revision === latest.revision;
-        replace({
-          ...latest,
-          messages: live.messages,
-          chat: live.chat,
-          ...(sameRevision ? { answers: local.answers, flags: local.flags } : {}),
-        });
-      } else {
-        replace(applyLiveState(ref.current, live));
+        if (error instanceof ApiError && error.status === 403) {
+          setLiveError(error.message);
+          replace({ ...ref.current, blocked: true });
+        }
+        if (assistance) throw error;
+      } finally {
+        busy.current = false;
       }
-      if (live.live_state !== "running") setConfirm(false);
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 403) {
-        setLiveError(error.message);
-        replace({ ...ref.current, blocked: true });
-      }
-      if (assistance) throw error;
-    } finally {
-      busy.current = false;
-    }
-  }, [key, onUpdate]);
+    },
+    [key, onUpdate],
+  );
 
   useEffect(() => {
     if (hydrating) return;
@@ -3597,11 +3885,22 @@ function ExamRunner({
     let controller: AbortController | undefined;
     let first = true;
     const poll = () => {
-      if (stopped || controller || document.hidden || !navigator.onLine ||
-        !["waiting", "running"].includes(ref.current.status)) return;
-      const wait = refreshInterval(ref.current.live_state || ref.current.status);
+      if (
+        stopped ||
+        controller ||
+        document.hidden ||
+        !navigator.onLine ||
+        !["waiting", "running", "saving", "saved"].includes(ref.current.status)
+      )
+        return;
+      const wait = refreshInterval(
+        ref.current.live_state || ref.current.status,
+      );
       if (!first && Date.now() - lastLiveContact.current < wait - 500) {
-        timer = window.setTimeout(poll, wait - (Date.now() - lastLiveContact.current));
+        timer = window.setTimeout(
+          poll,
+          wait - (Date.now() - lastLiveContact.current),
+        );
         return;
       }
       first = false;
@@ -3611,13 +3910,25 @@ function ExamRunner({
       void refreshLive(controller.signal).finally(() => {
         window.clearTimeout(timeout);
         controller = undefined;
-        if (!stopped) timer = window.setTimeout(poll,
-          Math.min(60000, refreshInterval(ref.current.live_state || ref.current.status) *
-            (Date.now() - lastLiveContact.current > 20000 ? 3 : 1)) + Math.random() * 500);
+        if (!stopped)
+          timer = window.setTimeout(
+            poll,
+            Math.min(
+              60000,
+              refreshInterval(ref.current.live_state || ref.current.status) *
+                (Date.now() - lastLiveContact.current > 20000 ? 3 : 1),
+            ) +
+              Math.random() * 500,
+          );
       });
     };
-    const reconnect = () => { lastLiveContact.current = 0; poll(); };
-    const visibility = () => { if (!document.hidden) reconnect(); };
+    const reconnect = () => {
+      lastLiveContact.current = 0;
+      poll();
+    };
+    const visibility = () => {
+      if (!document.hidden) reconnect();
+    };
     poll();
     // Stagger autosave from status polls so a slow heartbeat does not starve writes.
     const saves = window.setInterval(() => {
@@ -3638,12 +3949,29 @@ function ExamRunner({
   useEffect(() => {
     function tick() {
       const current = ref.current;
-      const seconds = current.live_state === "paused" ? (current.remaining_seconds || 0) :
-        current.deadline ? (Date.parse(current.deadline) - Date.now() - clockOffset.current) / 1000 : 0;
+      const seconds =
+        current.live_state === "paused" ||
+        current.status === "saved" ||
+        current.status === "saving"
+          ? (current.remaining_seconds ?? Infinity)
+          : current.deadline
+            ? (Date.parse(current.deadline) -
+                Date.now() -
+                clockOffset.current) /
+              1000
+            : Infinity;
       setRemaining(Math.max(0, Math.ceil(seconds)));
       setDisconnected(Date.now() - lastLiveContact.current >= 20000);
-      if (seconds <= 0 && current.status === "running" && current.live_state === "running" &&
-        !document.hidden && navigator.onLine && !busy.current && Date.now() - expiryPoll.current > 8000) {
+      if (
+        current.deadline &&
+        seconds <= 0 &&
+        current.status === "running" &&
+        current.live_state === "running" &&
+        !document.hidden &&
+        navigator.onLine &&
+        !busy.current &&
+        Date.now() - expiryPoll.current > 8000
+      ) {
         expiryPoll.current = Date.now();
         void refreshLive();
       }
@@ -3652,6 +3980,86 @@ function ExamRunner({
     const timer = window.setInterval(tick, 250);
     return () => window.clearInterval(timer);
   }, [refreshLive]);
+  const checkpoint = useCallback(async () => {
+    if (busy.current || ref.current.status !== "saving") return;
+    busy.current = true;
+    setErr("");
+    const snapshot = ref.current;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 12000);
+    try {
+      const result = await api<Attempt>(
+        "/attempts/" + snapshot.id + "/checkpoint",
+        {
+          revision: snapshot.revision,
+          control_revision: snapshot.control_revision,
+          answers: snapshot.answers,
+          flags: snapshot.flags,
+          essay_documents: snapshot.essay_documents,
+          annotations: snapshot.annotations,
+          seb: await sebProof(snapshot.delivery_id),
+        },
+        undefined,
+        controller.signal,
+      );
+      if (result.checkpoint_confirmed) {
+        await del(key);
+        dirtyRef.current = false;
+        setDirty(false);
+      }
+      replace(result);
+      onUpdate(result);
+      setErr("");
+    } catch (error) {
+      persist(snapshot);
+      setErr(
+        "The final device upload was not confirmed. Your device copy is retained. " +
+          errorText(error),
+      );
+    } finally {
+      window.clearTimeout(timeout);
+      busy.current = false;
+    }
+  }, [key, onUpdate]);
+  useEffect(() => {
+    if (a.status !== "saving" || hydrating) return;
+    const timer = window.setTimeout(() => void checkpoint(), 0);
+    return () => window.clearTimeout(timer);
+  }, [a.status, a.control_revision, checkpoint, hydrating]);
+  async function resumeSaved() {
+    if (busy.current) return;
+    busy.current = true;
+    setResumingSaved(true);
+    setErr("");
+    try {
+      const result = await api<Attempt>(
+        "/attempts/" + ref.current.id + "/resume",
+        { seb: await sebProof(ref.current.delivery_id) },
+      );
+      const pending = await get<Pending>(key).catch(() => undefined);
+      if (pending && !sameWorkingState({ ...result, ...pending }, result)) {
+        if (pending.revision === result.revision) {
+          Object.assign(result, {
+            answers: pending.answers,
+            flags: pending.flags,
+            essay_documents: pending.essay_documents || result.essay_documents,
+            annotations: pending.annotations || result.annotations,
+          });
+          dirtyRef.current = true;
+          setDirty(true);
+          setSaveState("Restored pending device work");
+        } else setConflict(pending);
+      }
+      replace(result);
+      onUpdate(result);
+      lastLiveContact.current = Date.now();
+    } catch (error) {
+      setErr(errorText(error));
+    } finally {
+      busy.current = false;
+      setResumingSaved(false);
+    }
+  }
   useEffect(() => {
     const fn = (e: BeforeUnloadEvent) => {
       if (dirtyRef.current) {
@@ -3662,46 +4070,201 @@ function ExamRunner({
     return () => window.removeEventListener("beforeunload", fn);
   }, []);
   if (a.status === "submitted") return <Receipt initial={a} />;
+  if (a.status === "saved")
+    return (
+      <StudentFrame title={a.title}>
+        <section className="receipt">
+          <div className="receipt-check">
+            <Check size={34} />
+          </div>
+          <h1>Answers saved for later</h1>
+          <p>Your server-saved answers are safe. Your timer is stopped.</p>
+          <p>
+            {a.checkpoint_confirmed
+              ? "Your device completed its final upload."
+              : "The final device upload was not confirmed. Ask your teacher to check your latest saved work; any pending device copy is retained."}
+          </p>
+          <p>
+            {a.resume_released
+              ? "Your teacher has released this attempt" +
+                (a.resume_available_at
+                  ? " for " + formatDate(a.resume_available_at)
+                  : "") +
+                ". Choose Resume when you are ready."
+              : "Wait for your teacher to release this attempt before continuing."}
+          </p>
+          {a.remaining_seconds != null && (
+            <p>{Math.ceil(a.remaining_seconds / 60)} minutes saved</p>
+          )}
+          <h2>Reentry codes</h2>
+          <code className="recovery-value">{a.recovery_code}</code>
+          {a.resume_code && (
+            <p>
+              Six-digit resume code: <strong>{a.resume_code}</strong>
+            </p>
+          )}
+          <p>
+            The short code works for 30 minutes after release. You can also use
+            your long recovery code or your assigned sign-in credentials.
+          </p>
+          {err && <Notice>{err}</Notice>}
+          {liveError && <Notice>{liveError}</Notice>}
+          <div className="uniform-actions">
+            <button
+              type="button"
+              className="primary"
+              disabled={
+                a.blocked ||
+                !a.resume_released ||
+                (!!a.resume_available_at &&
+                  Date.parse(a.resume_available_at) >
+                    Date.now() + clockOffset.current) ||
+                resumingSaved
+              }
+              onClick={() => void resumeSaved()}
+            >
+              Resume test
+            </button>
+            <a className="button" href={"/exam-exit/" + a.delivery_id}>
+              Quit
+            </a>
+          </div>
+          {resumingSaved && <BusyOverlay label="Restoring your saved test…" />}
+        </section>
+      </StudentFrame>
+    );
+  if (a.status === "saving")
+    return (
+      <StudentFrame title={a.title}>
+        <section className="receipt">
+          <h1>Saving your answers for later</h1>
+          <p>Keep this page open while your device uploads pending work.</p>
+          {err && <Notice>{err}</Notice>}
+          {err || disconnected ? (
+            <>
+              <p>
+                Your device copy is retained. Retry the final upload or wait for
+                the connection to return.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setErr("");
+                  void checkpoint();
+                }}
+              >
+                Retry final upload
+              </button>
+            </>
+          ) : (
+            <BusyOverlay label="Uploading your final checkpoint…" />
+          )}
+        </section>
+      </StudentFrame>
+    );
   if (hydrating)
     return (
       <StudentFrame title={a.title}>
         <Loading />
       </StudentFrame>
     );
-  const assistance = <StudentChat
-    live={{ hand_raised_at: a.hand_raised_at || null, messages: a.messages }}
-    send={(body) => refreshLive(undefined, body)}
-    older={a.chat?.older_before ? () => refreshLive(undefined, { before: a.chat!.older_before }) : undefined}
-  />;
+  const assistance = (
+    <StudentChat
+      live={{ hand_raised_at: a.hand_raised_at || null, messages: a.messages }}
+      send={(body) => refreshLive(undefined, body)}
+      older={
+        a.chat?.older_before
+          ? () => refreshLive(undefined, { before: a.chat!.older_before })
+          : undefined
+      }
+    />
+  );
+  const cutoffRemaining = a.deadline
+    ? Math.max(
+        0,
+        Math.ceil(
+          (Date.parse(a.deadline) - Date.now() - clockOffset.current) / 1000,
+        ),
+      )
+    : Infinity;
+  const visibleRemaining =
+    a.live_state === "paused"
+      ? Math.min(remaining, cutoffRemaining)
+      : remaining;
+  const mandatoryTimer =
+    Number.isFinite(visibleRemaining) &&
+    visibleRemaining <= (a.timer_warning_minutes ?? 5) * 60;
   if (!canAnswer() || disconnected) {
-    const heading = a.status === "not_started" ? "The exam closed before you started"
-      : a.blocked ? "Ask your proctor for assistance"
-      : disconnected ? "Reconnecting to the exam"
-      : a.live_state === "paused" ? "Exam paused"
-      : "Waiting for the proctor";
+    const heading =
+      a.status === "not_started"
+        ? "The exam closed before you started"
+        : a.blocked
+          ? "Ask your proctor for assistance"
+          : disconnected
+            ? "Reconnecting to the exam"
+            : a.live_state === "paused"
+              ? "Exam paused"
+              : "Waiting for the proctor";
     return (
-      <StudentFrame title={a.title} detail={a.first_name + " " + a.last_name}>
+      <StudentFrame
+        title={a.title}
+        detail={a.first_name + " " + a.last_name}
+        tools={
+          mandatoryTimer && !a.blocked ? (
+            <span className="timer urgent" role="status">
+              {Math.floor(visibleRemaining / 60)}:
+              {String(visibleRemaining % 60).padStart(2, "0")} · Final time
+              warning
+            </span>
+          ) : undefined
+        }
+      >
         {!a.blocked && assistance}
         <section className="student-entry" aria-labelledby="hold-title">
-          <h1 id="hold-title" aria-live="polite">{heading}</h1>
+          <h1 id="hold-title" aria-live="polite">
+            {heading}
+          </h1>
           {a.status === "not_started" ? (
             <>
               <p>No attempt was counted.</p>
-              <a className="button" href={"/exam-exit/" + a.delivery_id}>Exit exam</a>
+              <a className="button" href={"/exam-exit/" + a.delivery_id}>
+                Exit exam
+              </a>
             </>
-          ) : <>
-            <p>{a.blocked ? liveError || "Your proctor can unlock the attempt."
-              : disconnected ? "Keep this page open while we check your exam status."
-              : a.live_state === "paused" ? "Your timer is paused. The exam will reopen when the proctor resumes it."
-              : "Your questions and timer will appear when the proctor starts the exam."}</p>
-            {a.live_state === "paused" && <p>{Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")} remaining</p>}
-            {err && <Notice>{err}</Notice>}
-          </>}
+          ) : (
+            <>
+              <p>
+                {a.blocked
+                  ? liveError || "Your proctor can unlock the attempt."
+                  : disconnected
+                    ? "Keep this page open while we check your exam status."
+                    : a.live_state === "paused"
+                      ? "Your timer is paused. The exam will reopen when the proctor resumes it."
+                      : "Your questions and timer will appear when the proctor starts the exam."}
+              </p>
+              {a.live_state === "paused" && Number.isFinite(remaining) && (
+                <p>
+                  {Math.floor(remaining / 60)}:
+                  {String(remaining % 60).padStart(2, "0")} remaining
+                </p>
+              )}
+              {err && <Notice>{err}</Notice>}
+            </>
+          )}
         </section>
       </StudentFrame>
     );
   }
   const q = a.questions[index];
+  const updateWorking = (values: Partial<Attempt>) => {
+    if (!canAnswer()) return;
+    const next = { ...ref.current, ...values };
+    replace(next);
+    dirtyRef.current = true;
+    setDirty(true);
+    setSaveState("Changes pending");
+    persist(next);
+  };
   const answered = Object.values(a.answers).filter((v) =>
     Array.isArray(v) ? v.length : !!v.trim(),
   ).length;
@@ -3743,11 +4306,38 @@ function ExamRunner({
           >
             {saveState}
           </span>
-          <span className={"timer " + (remaining < 300 ? "urgent" : "")}>
-            <Clock size={18} />
-            {Math.floor(remaining / 60)}:
-            {String(remaining % 60).padStart(2, "0")}
-          </span>
+          <LineReader />
+          {a.deadline && (a.timing_mode !== "untimed" || mandatoryTimer) ? (
+            <>
+              <span
+                className={"timer " + (mandatoryTimer ? "urgent" : "")}
+                aria-live={mandatoryTimer ? "polite" : "off"}
+              >
+                {!timerHidden || mandatoryTimer ? (
+                  <>
+                    <Clock size={18} />
+                    {Math.floor(remaining / 60)}:
+                    {String(remaining % 60).padStart(2, "0")}
+                  </>
+                ) : (
+                  "Time hidden"
+                )}
+              </span>
+              <button
+                type="button"
+                disabled={mandatoryTimer}
+                onClick={() => setTimerHidden((v) => !v)}
+              >
+                {mandatoryTimer
+                  ? "Final time warning"
+                  : timerHidden
+                    ? "Show time"
+                    : "Hide time"}
+              </button>
+            </>
+          ) : (
+            <span className="badge">Untimed</span>
+          )}
         </>
       }
     >
@@ -3781,6 +4371,8 @@ function ExamRunner({
                 ...ref.current,
                 answers: conflict.answers,
                 flags: conflict.flags,
+                essay_documents: conflict.essay_documents,
+                annotations: conflict.annotations,
               };
               replace(next);
               dirtyRef.current = true;
@@ -3806,123 +4398,214 @@ function ExamRunner({
       )}
       {review ? (
         <section className="exam-review">
-          <h1>Check your work</h1>
-          <p>{answered} of {a.questions.length} answered · {a.flags.length} flagged</p>
-          <ol>{a.questions.map((item, i) => {
-            const response = a.answers[item.id];
-            const done = Array.isArray(response) ? response.length > 0 : !!response?.trim();
-            return <li key={item.id}>
-              <button type="button" onClick={() => { setIndex(i); setReview(false); }}>
-                Question {i + 1} · {done ? "Answered" : "Unanswered"}{a.flags.includes(item.id) ? " · Flagged" : ""}
-              </button>
-              <p>{item.prompt}</p>
-            </li>;
-          })}</ol>
-          {a.allow_early_submission === false && <p>Submission is automatic when your exam time ends. You can keep checking your answers.</p>}
-          <div className="actions">
-            <button type="button" onClick={() => setReview(false)}>Back</button>
-            <button type="button" disabled={a.allow_early_submission === false || submitting || !!conflict}
-              onClick={() => setConfirm(true)}>Submit</button>
+          <div className="review-heading">
+            <div>
+              <h1>Check your work</h1>
+              <p>{a.title}</p>
+            </div>
+            <div className="review-legend">
+              <span>
+                <i className="unanswered-key" /> Unanswered
+              </span>
+              <span>
+                <Flag size={18} color="var(--color-error)" /> For review
+              </span>
+            </div>
+          </div>
+          <p>
+            {answered} of {a.questions.length} answered · {a.flags.length}{" "}
+            flagged
+          </p>
+          <div className="review-grid" aria-label="Question review grid">
+            {a.questions.map((item, i) => {
+              const response = a.answers[item.id];
+              const done = Array.isArray(response)
+                ? response.length > 0
+                : !!response?.trim();
+              const flagged = a.flags.includes(item.id);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={
+                    "review-question " +
+                    (done ? "answered " : "") +
+                    (flagged ? "flagged" : "")
+                  }
+                  aria-label={
+                    "Question " +
+                    (i + 1) +
+                    ", " +
+                    (done ? "answered" : "unanswered") +
+                    (flagged ? ", flagged for review" : "")
+                  }
+                  onClick={() => {
+                    setIndex(i);
+                    setReview(false);
+                  }}
+                >
+                  {i + 1}
+                  {flagged && <Flag size={16} />}
+                </button>
+              );
+            })}
+          </div>
+          {a.allow_early_submission === false && (
+            <p>
+              Submission is automatic when your exam time ends. You can keep
+              checking your answers.
+            </p>
+          )}
+          <div className="uniform-actions">
+            <button type="button" onClick={() => setReview(false)}>
+              Back
+            </button>
+            <button
+              type="button"
+              disabled={
+                a.allow_early_submission === false || submitting || !!conflict
+              }
+              onClick={() => setConfirm(true)}
+            >
+              Submit
+            </button>
           </div>
         </section>
       ) : (
-      <div className="exam-grid">
-        <aside className="exam-rail">
-          <h2>Your progress</h2>
-          <p>
-            {answered} of {a.questions.length} answered
-          </p>
-          <div className="question-dots">
-            {a.questions.map((item, i) => (
-              <button
-                type="button"
-                key={item.id}
-                aria-label={
-                  "Question " +
-                  (i + 1) +
-                  (a.flags.includes(item.id) ? ", flagged" : "")
-                }
-                aria-current={index === i ? "step" : undefined}
-                className={
-                  (index === i ? "current " : "") +
-                  (a.answers[item.id] !== undefined &&
-                  (Array.isArray(a.answers[item.id])
-                    ? (a.answers[item.id] as number[]).length
-                    : !!String(a.answers[item.id]).trim())
-                    ? "answered "
-                    : "") +
-                  (a.flags.includes(item.id) ? "flagged" : "")
-                }
-                onClick={() => setIndex(i)}
-              >
-                {i + 1}
-                {a.flags.includes(item.id) && <Flag size={10} />}
-              </button>
-            ))}
-          </div>
-          <p className="muted">
-            Flag a question to return to it before submitting.
-          </p>
-          <button type="button" onClick={() => setReview(true)}>
-            <ClipboardCheck size={17} />
-            Review & submit
-          </button>
-        </aside>
-        <section className="exam-question">
-          <div className="question-heading">
-            <span>
-              Question {index + 1} of {a.questions.length}
-            </span>
-            <button
-              type="button"
-              aria-pressed={a.flags.includes(q.id)}
-              onClick={toggleFlag}
-            >
-              <Flag size={16} />
-              {a.flags.includes(q.id)
-                ? "Flagged for review"
-                : "Flag for review"}
+        <div className="exam-grid">
+          <aside className="exam-rail">
+            <h2>Your progress</h2>
+            <p>
+              {answered} of {a.questions.length} answered
+            </p>
+            <div className="question-dots">
+              {a.questions.map((item, i) => (
+                <button
+                  type="button"
+                  key={item.id}
+                  aria-label={
+                    "Question " +
+                    (i + 1) +
+                    (a.flags.includes(item.id) ? ", flagged" : "")
+                  }
+                  aria-current={index === i ? "step" : undefined}
+                  className={
+                    (index === i ? "current " : "") +
+                    (a.answers[item.id] !== undefined &&
+                    (Array.isArray(a.answers[item.id])
+                      ? (a.answers[item.id] as number[]).length
+                      : !!String(a.answers[item.id]).trim())
+                      ? "answered "
+                      : "") +
+                    (a.flags.includes(item.id) ? "flagged" : "")
+                  }
+                  onClick={() => setIndex(i)}
+                >
+                  {i + 1}
+                  {a.flags.includes(item.id) && <Flag size={10} />}
+                </button>
+              ))}
+            </div>
+            <p className="muted">
+              Flag a question to return to it before submitting.
+            </p>
+            <button type="button" onClick={() => setReview(true)}>
+              <ClipboardCheck size={17} />
+              Review & submit
             </button>
-          </div>
-          <h1>{q.prompt}</h1>
-          <p className="muted">
-            {q.points} {q.points === 1 ? "point" : "points"}
-            {q.type === "multiple_select" ? ", select all correct answers" : ""}
-          </p>
-          <fieldset disabled={remaining === 0 || !!conflict || submitting}>
-            <QuestionResponse q={q} value={a.answers[q.id]} onChange={change} />
-          </fieldset>
-          <div className="exam-bottom">
-            <button
-              type="button"
-              disabled={index === 0}
-              onClick={() => setIndex(index - 1)}
+          </aside>
+          <section className="exam-question">
+            <QuestionAnnotations
+              key={q.id}
+              annotation={a.annotations?.[q.id] || {}}
+              disabled={!!conflict || submitting || remaining === 0}
+              change={(value) =>
+                updateWorking({
+                  annotations: { ...ref.current.annotations, [q.id]: value },
+                })
+              }
             >
-              <ChevronLeft size={17} />
-              Previous
-            </button>
-            {index < a.questions.length - 1 ? (
-              <button
-                type="button"
-                className="primary"
-                onClick={() => setIndex(index + 1)}
-              >
-                Next question
-                <ChevronRight size={17} />
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="primary"
-                onClick={() => setReview(true)}
-              >
-                Review & submit
-              </button>
-            )}
-          </div>
-        </section>
-      </div>
+              <div className="question-heading">
+                <span>
+                  Question {index + 1} of {a.questions.length}
+                </span>
+                <button
+                  type="button"
+                  className="review-flag"
+                  aria-pressed={a.flags.includes(q.id)}
+                  onClick={toggleFlag}
+                >
+                  <Flag size={16} />
+                  {a.flags.includes(q.id)
+                    ? "Flagged for review"
+                    : "Flag for review"}
+                </button>
+              </div>
+              <div className="question-title-row">
+                <h1>
+                  <AnnotatedText text={q.prompt} target="prompt" />
+                </h1>
+                {["mcq", "multiple_select", "true_false"].includes(q.type) && (
+                  <EliminationToggle />
+                )}
+              </div>
+              <p className="muted">
+                {q.points} {q.points === 1 ? "point" : "points"}
+                {q.type === "multiple_select"
+                  ? ", select all correct answers"
+                  : ""}
+              </p>
+              <fieldset disabled={remaining === 0 || !!conflict || submitting}>
+                <QuestionResponse
+                  q={q}
+                  value={a.answers[q.id]}
+                  onChange={change}
+                  disabled={remaining === 0 || !!conflict || submitting}
+                  essayDocument={a.essay_documents?.[q.id]}
+                  onEssayChange={(document, text) =>
+                    updateWorking({
+                      answers: { ...ref.current.answers, [q.id]: text },
+                      essay_documents: {
+                        ...ref.current.essay_documents,
+                        [q.id]: document,
+                      },
+                    })
+                  }
+                />
+              </fieldset>
+              <div className="exam-bottom">
+                <button
+                  type="button"
+                  disabled={index === 0}
+                  onClick={() => setIndex(index - 1)}
+                >
+                  <ChevronLeft size={17} />
+                  Previous
+                </button>
+                {index < a.questions.length - 1 ? (
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() => setIndex(index + 1)}
+                  >
+                    Next question
+                    <ChevronRight size={17} />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() => setReview(true)}
+                  >
+                    Review & submit
+                  </button>
+                )}
+              </div>
+            </QuestionAnnotations>
+          </section>
+        </div>
       )}
+      {submitting && <BusyOverlay label="Submitting your test…" />}
       {confirm && (
         <section className="submission-panel" aria-label="Review submission">
           <h2>Ready to hand it in?</h2>
@@ -3940,7 +4623,12 @@ function ExamRunner({
             <button
               type="button"
               className="primary"
-              disabled={busy.current || !!conflict || remaining === 0 || a.allow_early_submission === false}
+              disabled={
+                busy.current ||
+                !!conflict ||
+                remaining === 0 ||
+                a.allow_early_submission === false
+              }
               onClick={() => void save(true)}
             >
               Submit test
@@ -3951,7 +4639,13 @@ function ExamRunner({
     </StudentFrame>
   );
 }
-function Receipt({ initial }: { initial: Attempt }) {
+function Receipt({
+  initial,
+  resultsOnly = false,
+}: {
+  initial: Attempt;
+  resultsOnly?: boolean;
+}) {
   const [a, setA] = useState(initial);
   const [error, setError] = useState("");
   const [unsent, setUnsent] = useState<Pending | null>(null);
@@ -3959,7 +4653,7 @@ function Receipt({ initial }: { initial: Attempt }) {
     const key = "exatest-pending-" + initial.id;
     void get<Pending>(key)
       .then((p) => {
-        if (p && !sameAnswers(p.answers, initial.answers)) setUnsent(p);
+        if (p && !sameWorkingState({ ...initial, ...p }, initial)) setUnsent(p);
         else void del(key);
       })
       .catch(() =>
@@ -3974,7 +4668,7 @@ function Receipt({ initial }: { initial: Attempt }) {
         <div className="receipt-check">
           <Check size={34} />
         </div>
-        <h1>Your test is submitted.</h1>
+        <h1>{resultsOnly ? "Your results" : "Your test is submitted."}</h1>
         <p>
           Thank you, {a.first_name}. Your teacher has received your saved
           answers.
@@ -3992,7 +4686,7 @@ function Receipt({ initial }: { initial: Attempt }) {
           </div>
         </dl>
         {error && <Notice>{error}</Notice>}
-        <ReceiptRecovery attempt={a} />
+        {!resultsOnly && <ReceiptRecovery attempt={a} />}
         {unsent && (
           <Notice>
             Some changes did not reach the server before submission. Your device
@@ -4014,7 +4708,7 @@ function Receipt({ initial }: { initial: Attempt }) {
             </button>
           </Notice>
         )}
-        {a.released ? (
+        {resultsOnly && a.released ? (
           <>
             <h2>
               {a.score} / {a.total}
@@ -4033,6 +4727,16 @@ function Receipt({ initial }: { initial: Attempt }) {
                   {a.grades?.[q.id]?.score ?? "Awaiting grading"} / {q.points}
                 </p>
                 {a.grades?.[q.id]?.feedback && <p>{a.grades[q.id].feedback}</p>}
+                <RichContent
+                  document={a.essay_documents?.[q.id]}
+                  plain={
+                    Array.isArray(a.answers[q.id])
+                      ? (a.answers[q.id] as number[])
+                          .map((n) => q.options?.[n])
+                          .join("; ")
+                      : String(a.answers[q.id] || "")
+                  }
+                />
                 {q.correct && (
                   <p>
                     Correct answer:{" "}
@@ -4046,27 +4750,93 @@ function Receipt({ initial }: { initial: Attempt }) {
           </>
         ) : (
           <Notice kind="info">
-            Your teacher will release scores and feedback after review.
+            {a.released
+              ? "Your results are available. Choose View results to see them."
+              : "Your teacher will release scores and feedback after review."}
           </Notice>
         )}
-        <div className="actions">
-          <button
-            type="button"
-            onClick={async () => {
-              try {
-                setA(await api("/attempts/" + a.id + "/read", {}));
-                setError("");
-              } catch (e) {
-                setError(errorText(e));
-              }
-            }}
-          >
-            Check for results
-          </button>
+        <div className="uniform-actions">
+          {resultsOnly ? (
+            <>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    setA(await api("/attempts/" + a.id + "/read", {}));
+                    setError("");
+                  } catch (error) {
+                    setError(errorText(error));
+                  }
+                }}
+              >
+                Check for released results
+              </button>
+              <Link className="button" to={"/take/" + a.delivery_id}>
+                Submission receipt
+              </Link>
+            </>
+          ) : (
+            <Link
+              className="button"
+              to={"/take/" + a.delivery_id + "/results/" + a.id}
+            >
+              View results
+            </Link>
+          )}
+          {!resultsOnly && (
+            <Link
+              className="button"
+              to={"/take/" + a.delivery_id + "?new_attempt=1"}
+            >
+              Start another attempt
+            </Link>
+          )}
           <a className="button primary" href={"/exam-exit/" + a.delivery_id}>
             Finish & exit
           </a>
         </div>
+      </section>
+    </StudentFrame>
+  );
+}
+function AttemptResultsPage() {
+  const { id, attemptId } = useParams();
+  const [attempt, setAttempt] = useState<Attempt | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    api<Attempt>("/attempts/" + attemptId + "/read", {})
+      .then((a) => {
+        if (!active) return;
+        if (a.delivery_id !== id || a.status !== "submitted") {
+          setError("Only this test’s submitted results can be viewed here.");
+          return;
+        }
+        try {
+          sessionStorage.setItem("exatest-attempt-" + id, a.id);
+        } catch {}
+        setAttempt(a);
+      })
+      .catch((err) => {
+        if (active) setError(errorText(err));
+      });
+    return () => {
+      active = false;
+    };
+  }, [id, attemptId]);
+  return attempt ? (
+    <Receipt initial={attempt} resultsOnly />
+  ) : (
+    <StudentFrame>
+      <section className="student-entry">
+        {error ? (
+          <>
+            <Notice>{error}</Notice>
+            <Link to={"/results/" + id}>Sign in to results</Link>
+          </>
+        ) : (
+          <Loading />
+        )}
       </section>
     </StudentFrame>
   );
@@ -4152,6 +4922,10 @@ function App() {
         <Route path="/verify" element={<Verify />} />
         <Route path="/reset" element={<AuthPage />} />
         <Route path="/join/:id" element={<Join />} />
+        <Route
+          path="/take/:id/results/:attemptId"
+          element={<AttemptResultsPage />}
+        />
         <Route path="/take/:id" element={<StudentEntry />} />
         <Route path="/results/:id" element={<StudentResults />} />
         <Route path="/exam-exit/:id" element={<ExamExit />} />

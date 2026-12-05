@@ -20,6 +20,8 @@ A Docker-hosted testing platform for teachers and students. Built with React, Ty
 - Adaptive status refresh with chat deltas, save-aware polling, hidden/offline suspension and reconnect checks. See [chat and recovery](docs/CHAT-PROCTORING.md).
 - Live attempt monitoring, manual grading, teacher-controlled results release and CSV exports.
 
+Expanded exam tools include bulk student actions, recoverable response Trash, teacher-released saved attempts with six-digit reentry, untimed accommodations, rich essays, highlights/notes, an option eliminator, line reader, configurable timer visibility, and separate receipt/results screens. See [exam tools and attempt management](docs/EXAM-TOOLS.md).
+
 The remaining eight question types and further feature ideas are documented in [the roadmap](docs/ROADMAP.md).
 
 ## Local development

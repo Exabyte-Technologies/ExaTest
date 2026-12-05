@@ -132,10 +132,10 @@ def grade(attempt):
 def finish(attempt):
     if attempt.status == "running":
         attempt.status = "submitted"
-        attempt.submitted_at = min(timezone.now(), attempt.deadline)
+        attempt.submitted_at = min(timezone.now(), attempt.deadline) if attempt.deadline else timezone.now()
         attempt.grades = grade(attempt)
         attempt.revision += 1
-        attempt.save()
+        attempt.save(update_fields=["status", "submitted_at", "grades", "revision"])
     return attempt
 
 

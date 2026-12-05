@@ -98,6 +98,8 @@ class Delivery(models.Model):
     config_key = models.CharField(max_length=64, blank=True)
     browser_keys = models.JSONField(default=list)
     duration_minutes = models.PositiveIntegerField(default=45)
+    timing_mode = models.CharField(max_length=10, default="timed")
+    timer_warning_minutes = models.PositiveIntegerField(default=5)
     opens_at = models.DateTimeField(null=True, blank=True)
     closes_at = models.DateTimeField(null=True, blank=True)
     max_attempts = models.PositiveIntegerField(default=1)
@@ -120,6 +122,7 @@ class Allowance(models.Model):
     student = models.ForeignKey(Student, on_delete=models.CASCADE)
     max_attempts = models.PositiveIntegerField(default=1)
     extra_minutes = models.PositiveIntegerField(default=0)
+    untimed = models.BooleanField(default=False)
 
     class Meta:
         constraints = [
@@ -129,7 +132,14 @@ class Allowance(models.Model):
         ]
 
 
+class VisibleAttemptManager(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(deleted_at__isnull=True)
+
+
 class Attempt(models.Model):
+    objects = VisibleAttemptManager()
+    all_objects = models.Manager()
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     delivery = models.ForeignKey(
         Delivery, on_delete=models.PROTECT, related_name="attempts"
@@ -143,6 +153,23 @@ class Attempt(models.Model):
     answers = models.JSONField(default=dict)
     flags = models.JSONField(default=list)
     grades = models.JSONField(default=dict)
+    essay_documents = models.JSONField(default=dict)
+    annotations = models.JSONField(default=dict)
+    timing_mode = models.CharField(max_length=10, default="timed")
+    paused_at = models.DateTimeField(null=True)
+    retake_credits = models.PositiveIntegerField(default=0)
+    saved_at = models.DateTimeField(null=True)
+    saved_remaining = models.DurationField(null=True)
+    saved_from_phase = models.CharField(max_length=12, default="running")
+    checkpoint_due_at = models.DateTimeField(null=True)
+    checkpoint_confirmed = models.BooleanField(default=False)
+    resume_released = models.BooleanField(default=False)
+    resume_available_at = models.DateTimeField(null=True)
+    resume_generation = models.PositiveIntegerField(default=0)
+    resume_digest = models.CharField(max_length=64, blank=True)
+    resume_expires_at = models.DateTimeField(null=True)
+    deleted_at = models.DateTimeField(null=True)
+    deleted_from_status = models.CharField(max_length=12, blank=True)
     status = models.CharField(max_length=12, default="running")
     revision = models.PositiveIntegerField(default=0)
     started_at = models.DateTimeField(auto_now_add=True)
@@ -162,7 +189,7 @@ class Attempt(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["delivery", "student"],
-                condition=Q(status__in=("waiting", "running"), student__isnull=False),
+                condition=Q(status__in=("waiting", "running", "saving", "saved"), student__isnull=False, deleted_at__isnull=True),
                 name="one_active_student_attempt",
             )
         ]
@@ -211,3 +238,14 @@ class RecoveryTicket(models.Model):
     digest = models.CharField(max_length=64, unique=True)
     expires_at = models.DateTimeField()
     consumed_at = models.DateTimeField(null=True)
+
+
+class AttemptCommand(models.Model):
+    delivery = models.ForeignKey(Delivery, on_delete=models.CASCADE)
+    request_id = models.UUIDField()
+    payload = models.JSONField()
+    result = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["delivery", "request_id"], name="unique_attempt_command")]

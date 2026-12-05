@@ -88,3 +88,44 @@ Proctor action `delete_announcement` takes `message_id` and the usual UUID `requ
 - `POST /attempts/{id}/recovery/email` with `email`: bound submitted student only. Returns `sent: true` after transport success, `503` on transport failure, and validation errors for invalid addresses or rate limits.
 - `POST /deliveries/{id}/redeem` with `ticket` and active-attempt `seb` proof: atomically consumes the ticket and rebinds the attempt. Invalid proof, blocked attempts, expired tickets and consumed tickets fail without allowing a takeover.
 - `POST /deliveries/{id}/launch` optionally accepts `recovery_ticket`; the generated launch/configuration URLs forward it to clients supporting query forwarding. Old profiles can use manual ticket entry. Settings and Config Keys are not regenerated for recovery.
+
+## Expanded attempt lifecycle and working tools
+
+Deliveries add `timing_mode` (`timed`/`untimed`) and `timer_warning_minutes` (1–60, default 5). Untimed still respects a configured close and permits manual submission. Owner PATCH can adjust the warning and `closes_at`; use individual actions to change timing after attempts exist. Account accommodations accept `untimed: true`. Existing deliveries/attempts migrate as timed.
+
+Student attempts add `saving` and `saved` statuses, `timing_mode`, checkpoint/release metadata, `essay_documents`, and `annotations`. A null deadline is no longer sufficient to infer untimed mode. Existing plain answer strings and recovery codes remain supported.
+
+| Endpoint | Contract |
+| --- | --- |
+| `GET /attempts/{id}/information` | Owner-only complete details, eligibility reasons, annotations, and recent attempt/class-control activity; also supports owned Trash records. |
+| `POST /deliveries/{id}/commands` | Owner command with `request_id`, `attempt_ids` (1–200), `expected` mapping IDs to control revisions, `action`, and optional `params`. Returns per-attempt `outcomes` with `applied` and `detail`. Stale controls return `409` before command application; mismatched retry payloads fail. |
+| `GET /deliveries/{id}/monitor?trash=1` | Owner Trash records; normal monitor/proctor/export paths omit them. |
+| `POST /attempts/{id}/checkpoint` | Session-bound final upload during Saving. Send answer `revision`, `control_revision`, normal working fields, and required SEB proof. Returns the saved attempt with checkpoint confirmation. Late/stale uploads cannot overwrite accepted work. |
+| `POST /attempts/{id}/resume` | Explicitly resumes a released saved attempt, checking schedule, closing time, block and SEB proof before starting its remaining clock. |
+| `POST /deliveries/{id}/resume-code` | Accepts `code` as a six-character numeric string plus required SEB proof. Binds the saved attempt during its release/code window; explicit Resume consumes the code. |
+
+Command actions: `add_time`, `remove_time`, `pause`, `resume`, `set_timed`, `set_untimed`, `force_submit`, `save_later`, `release_saved`, `revoke_release`, `replace_code`, `unblock`, `retake`, `trash`, and `restore`. Timing commands use integer `params.minutes`; scheduled release uses timezone-aware `params.available_at`. Force submission uses the last acknowledged work. Mixed-state commands skip ineligible records explicitly. Ownership is checked for every requested ID. Request IDs make retries idempotent.
+
+`save` and `checkpoint` additionally accept:
+
+```json
+{
+  "essay_documents": {
+    "essay-question-uuid": {
+      "type": "doc",
+      "content": [{"type": "paragraph", "content": [{"type": "text", "text": "An essay", "marks": [{"type": "strong"}]}]}]
+    }
+  },
+  "annotations": {
+    "question-uuid": {
+      "note": "Review this question",
+      "eliminated": [0],
+      "highlights": [{"id": "stable-highlight-id", "target": "prompt", "start": 0, "end": 5, "color": "yellow", "note": "Working note"}]
+    }
+  }
+}
+```
+
+Essay documents are permitted only for essay questions; the server derives their plain answer text. Approved nodes are document, paragraph, heading, lists/list items, block quote, text and line break, with limited marks/alignment. Highlight targets are `prompt` or `option:{index}`; ranges use Unicode code points, colors are yellow/green/blue/pink, and notes are limited to 10,000 characters. Eliminations are independent of answer choices. Owner review includes annotations, while objective grading ignores them.
+
+Saved student reads include their long recovery code and current short code. Routine teacher roster/monitor responses continue to omit recovery codes. The owner can retrieve them through the existing audited recovery action. Existing SEB checks remain required on checkpoint, numeric recovery and resumption.

@@ -69,6 +69,8 @@ export type Delivery = {
   seb_required: boolean;
   ready: boolean;
   duration_minutes: number;
+  timing_mode?: "timed" | "untimed";
+  timer_warning_minutes?: number;
   opens_at: string | null;
   closes_at: string | null;
   closed: boolean;
@@ -98,10 +100,25 @@ export type ProctorMessage = {
   deleted?: boolean;
 };
 export type LiveAttempt = {
+  timing_mode?: "timed" | "untimed";
+  timer_warning_minutes?: number;
+  checkpoint_due_at?: string | null;
+  checkpoint_confirmed?: boolean;
+  saved_at?: string | null;
+  resume_released?: boolean;
+  resume_available_at?: string | null;
+  resume_expires_at?: string | null;
   allow_early_submission?: boolean;
   chat?: import("./Chat").ChatPage;
   status: string;
-  live_state: "waiting" | "running" | "paused" | "submitted" | "not_started";
+  live_state:
+    | "waiting"
+    | "running"
+    | "paused"
+    | "submitted"
+    | "not_started"
+    | "saving"
+    | "saved";
   control_revision: number;
   deadline: string | null;
   remaining_seconds: number | null;
@@ -109,6 +126,26 @@ export type LiveAttempt = {
   blocked: boolean;
   hand_raised_at: string | null;
   messages?: ProctorMessage[];
+};
+export type EssayDocument = {
+  type: string;
+  text?: string;
+  content?: EssayDocument[];
+  marks?: { type: string }[];
+  attrs?: { textAlign?: string; level?: number; order?: number };
+};
+export type Highlight = {
+  id: string;
+  target: string;
+  start: number;
+  end: number;
+  color: "yellow" | "green" | "blue" | "pink";
+  note?: string;
+};
+export type Annotation = {
+  note?: string;
+  highlights?: Highlight[];
+  eliminated?: number[];
 };
 export type Attempt = Partial<LiveAttempt> & {
   instructions?: string;
@@ -134,6 +171,14 @@ export type Attempt = Partial<LiveAttempt> & {
   grading_complete?: boolean;
   server_time: string;
   recovery_code?: string;
+  resume_code?: string;
+  essay_documents?: Record<string, EssayDocument>;
+  annotations?: Record<string, Annotation>;
+  individually_paused?: boolean;
+  last_contact?: string | null;
+  deleted_at?: string | null;
+  eligible_actions?: Record<string, string | null>;
+  activity?: { action: string; created_at: string }[];
   information?: Record<string, string>;
   student_id?: string;
   username?: string;

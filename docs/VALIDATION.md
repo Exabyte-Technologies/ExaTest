@@ -64,3 +64,18 @@ Run `python3 tools/proctor_load_test.py http://localhost:8081 --students 200` ag
 - Actual browser server logs showed 14 status refreshes from 11:38:41 to 11:40:31 UTC, separated by about 8–9 seconds, and no delivery-metadata polling after entry. The entry timer is stopped while the attempt component runs.
 
 The new behavior and recovery contracts are documented in [Chat, submission and recovery](CHAT-PROCTORING.md). Native SEB apps and physical camera scanning remain unverified. SMTP delivery requires configured infrastructure.
+
+
+## Expanded exam tools and attempt management — 2026-12-05
+
+- All **112 backend tests passed on PostgreSQL 17**, including concurrency checks. SQLite ran 112 tests with its two PostgreSQL-only checks skipped. No migration drift was detected.
+- All **37 frontend tests passed**. TypeScript and the production build passed. The dependency audit reported zero known vulnerabilities. Tests cover safe structured rich content, plain-text compatibility, cursor-position alignment, CSP-compatible rendering, metadata save races, and PostgreSQL JSON key ordering.
+- Final HTTP smoke checks passed for all seven implemented question types and Automatic/Strict synthetic SEB proofs. These do not execute native SEB.
+- The adaptive 200-student workload made 600 quiet refreshes versus the previous 3,000-request baseline (80% fewer), verified 1,200 saves and 200 submissions, and measured 0.189-second save p95. Maximum start/pause/resume detection was 10.008/7.986/4.990 seconds.
+- A separate expanded 200-student workload verified 1,200 rich working-state saves, 200 confirmed checkpoints, 200 fresh-session six-digit recoveries, and 200 bulk force submissions, with **zero lost acknowledged working data**. Save/checkpoint p95 was 0.221/0.168 seconds. Bulk save-later/release/force-submit requests took 0.309/0.166/0.273 seconds.
+- Chrome acceptance covered the teacher information/actions dialog, bulk pause, independent searches, Trash/restore, recovery codes, saved-attempt release/reentry, retained essay formatting/annotations/eliminations/flags, timer hiding/final red warning, the reference-layout review grid, confirmed submission, and separate released results. Chat was checked on desktop and a 390px viewport, including full-width announcements, centered tabs, hand icon and resize control. Line reader keyboard movement/height and colored highlight notes were checked.
+- A deliberate HTTP 503 rule scoped to one disposable student's save/checkpoint endpoints verified the failure path in the actual browser. The loading overlay cleared, retry guidance remained usable, the server flagged the final checkpoint as unconfirmed after timeout, and the pending device essay returned after teacher release and saved successfully. The temporary proxy rule was removed. A native click-focus issue found in the essay editor was fixed and rechecked.
+
+The local load environment was an isolated Docker Caddy/Gunicorn/PostgreSQL instance using fictional seeded accounts. These are local capacity measurements, not public HTTPS acceptance. Native SEB on Windows/macOS/iPad, physical QR scanning, native IME behavior, and real SMTP delivery require devices/infrastructure unavailable here. No native or SMTP pass is claimed.
+
+Behavior and operational details: [Expanded exam tools](EXAM-TOOLS.md). Reproducible structured-state workload: `tools/expanded_load_test.py`.

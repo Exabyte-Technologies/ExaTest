@@ -9,5 +9,24 @@ export default defineConfig({
     },
   },
   // iOS SEB uses the system WebKit, including older supported iPhones/iPads.
-  build: { sourcemap: false, target: ["es2018", "safari12"], cssTarget: "safari12" },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          "essay-engine": [
+            "prosemirror-model",
+            "prosemirror-state",
+            "prosemirror-view",
+            "prosemirror-commands",
+            "prosemirror-history",
+            "prosemirror-keymap",
+            "prosemirror-schema-list",
+          ],
+        },
+      },
+    },
+    sourcemap: false,
+    target: ["es2018", "safari12"],
+    cssTarget: "safari12",
+  },
 });
