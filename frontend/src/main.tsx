@@ -1,0 +1,3980 @@
+import { copyJSON, newId, detectFlexGap } from "./compatibility";
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useContext,
+  createContext,
+  type ReactNode,
+  type FormEvent,
+} from "react";
+import { createRoot } from "react-dom/client";
+import {
+  createBrowserRouter,
+  RouterProvider,
+  useBlocker,
+  Routes,
+  Route,
+  Link,
+  NavLink,
+  useNavigate,
+  useParams,
+  useSearchParams,
+  Navigate,
+} from "react-router-dom";
+import {
+  BookOpen,
+  Plus,
+  Search,
+  Users,
+  Send,
+  ShieldCheck,
+  FileText,
+  ChevronRight,
+  ChevronLeft,
+  ChevronUp,
+  ChevronDown,
+  Copy,
+  Trash2,
+  Check,
+  Download,
+  Flag,
+  Clock,
+  ExternalLink,
+  LogOut,
+  Menu,
+  X,
+  Settings,
+  LockKeyhole,
+  ImagePlus,
+  GripVertical,
+  ClipboardCheck,
+  TriangleAlert,
+} from "lucide-react";
+import { get, set, del } from "idb-keyval";
+import { api, ApiError, downloadCSV, sebProof } from "./api";
+import {
+  type Question,
+  type QuestionType,
+  type TestRecord,
+  type Roster,
+  type Delivery,
+  type Attempt,
+  type InfoField,
+  type Grade,
+  type Answer,
+  questionNames,
+  newQuestion,
+} from "./types";
+import "./styles.css";
+import {
+  SebConfigurationFields,
+  SebDeliverySettings,
+  emptySebDraft,
+  configurationPayload,
+} from "./SebSettings";
+import {
+  mergeAcknowledgement,
+  mergeDraftAcknowledgement,
+  sameAnswers,
+} from "./sync";
+
+type User = { id: number; name: string; email: string; verified: boolean };
+const Session = createContext<{
+  user: User | null;
+  refresh: () => Promise<void>;
+}>({ user: null, refresh: async () => {} });
+const secretsInMemory = new Map<string, string>();
+const formatDate = (s: string | null) =>
+  s
+    ? new Date(s).toLocaleString(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      })
+    : "Not scheduled";
+const errorText = (e: unknown) =>
+  e instanceof Error ? e.message : "Something went wrong. Try again.";
+function Notice({
+  children,
+  kind = "error",
+}: {
+  children: ReactNode;
+  kind?: string;
+}) {
+  return (
+    <div
+      className={"notice " + kind}
+      role={kind === "error" ? "alert" : "status"}
+    >
+      {kind === "error" ? <TriangleAlert size={18} /> : <Check size={18} />}
+      <span>{children}</span>
+    </div>
+  );
+}
+function Empty({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="empty">
+      <BookOpen size={32} strokeWidth={1.4} />
+      <h2>{title}</h2>
+      <div>{children}</div>
+    </div>
+  );
+}
+function Loading() {
+  return (
+    <div className="loading" role="status">
+      <span className="skeleton" />
+      <span className="skeleton" />
+      <span className="skeleton" />
+      <p>Loading workspace…</p>
+    </div>
+  );
+}
+function Field({
+  label,
+  children,
+  hint,
+}: {
+  label: string;
+  children: ReactNode;
+  hint?: string;
+}) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      {children}
+      {hint && <small>{hint}</small>}
+    </label>
+  );
+}
+function PageHeader({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="page-head">
+      <div>
+        <h1>{title}</h1>
+        {description && <p>{description}</p>}
+      </div>
+      {children && <div className="actions">{children}</div>}
+    </div>
+  );
+}
+function useResource<T>(path: string, poll = 0) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState("");
+  const reload = useCallback(async () => {
+    try {
+      setData(await api<T>(path));
+      setError("");
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }, [path]);
+  useEffect(() => {
+    setData(null);
+    void reload();
+    if (poll) {
+      const t = setInterval(() => void reload(), poll);
+      return () => clearInterval(t);
+    }
+  }, [reload, poll]);
+  return { data, setData, error, reload };
+}
+function AsyncForm({
+  children,
+  submit,
+  label = "Save",
+  className = "",
+}: {
+  children: ReactNode;
+  submit: () => Promise<void>;
+  label?: string;
+  className?: string;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <form
+      className={className}
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        setBusy(true);
+        setError("");
+        try {
+          await submit();
+        } catch (x) {
+          setError(errorText(x));
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      {children}
+      {error && <Notice>{error}</Notice>}
+      <button className="primary" type="submit" disabled={busy}>
+        {busy ? "Saving…" : label}
+      </button>
+    </form>
+  );
+}
+function Confirm({
+  children,
+  onConfirm,
+  label = "Confirm",
+}: {
+  children: ReactNode;
+  onConfirm: () => Promise<void>;
+  label?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return open ? (
+    <div className="confirm">
+      <p>{children}</p>
+      <AsyncForm
+        submit={async () => {
+          await onConfirm();
+          setOpen(false);
+        }}
+        label={label}
+      >
+        <button type="button" onClick={() => setOpen(false)}>
+          Cancel
+        </button>
+      </AsyncForm>
+    </div>
+  ) : (
+    <button type="button" onClick={() => setOpen(true)}>
+      {label}
+    </button>
+  );
+}
+function Shell() {
+  const { user, refresh } = useContext(Session);
+  const [menu, setMenu] = useState(false);
+  if (!user) return <Navigate to="/login" replace />;
+  return (
+    <>
+      <a className="skip" href="#main">
+        Skip to content
+      </a>
+      <header className="topbar">
+        <Link to="/" className="brand">
+          <span className="brand-mark">
+            <BookOpen size={21} />
+          </span>
+          ExaTest
+        </Link>
+        <button
+          className="mobile-menu"
+          type="button"
+          aria-label="Toggle navigation"
+          onClick={() => setMenu(!menu)}
+        >
+          {menu ? <X /> : <Menu />}
+        </button>
+        <nav
+          aria-label="Teacher navigation"
+          className={menu ? "open" : ""}
+          onClick={() => setMenu(false)}
+        >
+          <NavLink to="/" end>
+            <FileText size={17} />
+            Tests
+          </NavLink>
+          <NavLink to="/rosters">
+            <Users size={17} />
+            Student rosters
+          </NavLink>
+          <NavLink to="/deliveries">
+            <Send size={17} />
+            Deliveries
+          </NavLink>
+          <NavLink to="/help">
+            <ShieldCheck size={17} />
+            Help
+          </NavLink>
+        </nav>
+        <div className="account">
+          <span className="avatar">{user.name.slice(0, 1).toUpperCase()}</span>
+          <span>
+            {user.name}
+            <small>Teacher workspace</small>
+          </span>
+          <button
+            className="icon"
+            type="button"
+            aria-label="Sign out"
+            onClick={async () => {
+              await api("/auth/logout", {});
+              await refresh();
+            }}
+          >
+            <LogOut size={18} />
+          </button>
+        </div>
+      </header>
+      <main id="main" className="container">
+        <Routes>
+          <Route index element={<TestList />} />
+          <Route path="tests/:id" element={<TestEditor />} />
+          <Route path="rosters" element={<RosterList />} />
+          <Route path="rosters/:id" element={<RosterDetail />} />
+          <Route path="deliveries" element={<DeliveryList />} />
+          <Route path="deliveries/new" element={<CreateDelivery />} />
+          <Route path="deliveries/:id" element={<DeliveryMonitor />} />
+          <Route path="help" element={<Help />} />
+          <Route
+            path="*"
+            element={
+              <Empty title="Page not found">
+                <Link to="/">Go to your tests</Link>
+              </Empty>
+            }
+          />
+        </Routes>
+      </main>
+      <footer className="footer">
+        <span>ExaTest</span>
+        <span>Made for the classroom.</span>
+        <Link to="/help">Delivery & support</Link>
+      </footer>
+    </>
+  );
+}
+function AuthPage() {
+  const { refresh } = useContext(Session);
+  const nav = useNavigate();
+  const [params] = useSearchParams();
+  const initial = location.pathname === "/reset" ? "reset-confirm" : "login";
+  const [mode, setMode] = useState(initial);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [name, setName] = useState("");
+  const [message, setMessage] = useState("");
+  return (
+    <main className="auth-page">
+      <Link to="/" className="brand">
+        <span className="brand-mark">
+          <BookOpen size={22} />
+        </span>
+        ExaTest
+      </Link>
+      <div className="auth-layout">
+        <section className="auth-copy">
+          <h1>
+            A little less admin.
+            <br />
+            More room to teach.
+          </h1>
+          <p>
+            Create thoughtful tests. Deliver them with confidence. See where
+            your students need you.
+          </p>
+          <div className="auth-note">
+            <ShieldCheck size={25} />
+            <div>
+              <strong>Your classroom, your settings.</strong>
+              <p>
+                Reusable student accounts, flexible entry, and Safe Exam Browser
+                delivery.
+              </p>
+            </div>
+          </div>
+        </section>
+        <section className="auth-form">
+          <h2>
+            {mode === "login"
+              ? "Welcome back"
+              : mode === "register"
+                ? "Your next test starts here"
+                : mode === "reset-confirm"
+                  ? "Choose a new password"
+                  : "Check your inbox"}
+          </h2>
+          <p>
+            {mode === "login"
+              ? "Sign in to your teacher workspace."
+              : mode === "register"
+                ? "Create your free teacher account."
+                : "We’ll help you get back to your workspace."}
+          </p>
+          {message && <Notice kind="success">{message}</Notice>}
+          <AsyncForm
+            label={
+              mode === "login"
+                ? "Sign in"
+                : mode === "register"
+                  ? "Create account"
+                  : mode === "reset-confirm"
+                    ? "Reset password"
+                    : "Send email"
+            }
+            submit={async () => {
+              const body =
+                mode === "reset-confirm"
+                  ? {
+                      user: params.get("user"),
+                      token: params.get("token"),
+                      password,
+                    }
+                  : { email, password, name };
+              const result = await api<{ message?: string }>(
+                "/auth/" + mode,
+                body,
+              );
+              if (mode === "login") {
+                await refresh();
+                nav("/");
+              } else {
+                setMessage(
+                  result.message || "Password changed. You can now sign in.",
+                );
+                if (mode === "reset-confirm") setMode("login");
+              }
+            }}
+          >
+            {mode === "register" && (
+              <Field label="Your name">
+                <input
+                  autoComplete="name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  required
+                />
+              </Field>
+            )}
+            {mode !== "reset-confirm" && (
+              <Field label="Email address">
+                <input
+                  type="email"
+                  autoComplete="email"
+                  placeholder="you@school.edu"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                />
+              </Field>
+            )}
+            {["login", "register", "reset-confirm"].includes(mode) && (
+              <Field
+                label="Password"
+                hint={
+                  mode !== "login"
+                    ? "Use at least 8 characters and avoid common passwords."
+                    : undefined
+                }
+              >
+                <input
+                  type="password"
+                  autoComplete={
+                    mode === "login" ? "current-password" : "new-password"
+                  }
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  minLength={mode === "login" ? 1 : 8}
+                />
+              </Field>
+            )}
+          </AsyncForm>
+          <div className="auth-links">
+            {mode === "login" ? (
+              <>
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => {
+                    setMode("reset");
+                    setMessage("");
+                  }}
+                >
+                  Forgot password?
+                </button>
+                <p>
+                  New to ExaTest?{" "}
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => {
+                      setMode("register");
+                      setMessage("");
+                    }}
+                  >
+                    Create an account
+                  </button>
+                </p>
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => setMode("resend")}
+                >
+                  Resend verification email
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => {
+                  setMode("login");
+                  setMessage("");
+                }}
+              >
+                Back to sign in
+              </button>
+            )}
+          </div>
+        </section>
+      </div>
+      <p className="auth-footer">
+        Taking a test? Use the link your teacher shared.
+      </p>
+    </main>
+  );
+}
+function Verify() {
+  const [p] = useSearchParams();
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api("/auth/verify", { token: p.get("token") })
+      .then(() => setMsg("Your email is verified. You can now sign in."))
+      .catch((e) => setError(errorText(e)));
+  }, [p]);
+  return (
+    <main className="narrow">
+      <h1>Email verification</h1>
+      {error ? (
+        <Notice>{error}</Notice>
+      ) : (
+        <Notice kind="success">{msg || "Verifying your email…"}</Notice>
+      )}
+      <Link className="button" to="/login">
+        Sign in
+      </Link>
+    </main>
+  );
+}
+function TestList() {
+  const { data, error, reload } = useResource<TestRecord[]>("/tests");
+  const [q, setQ] = useState("");
+  const [filter, setFilter] = useSearchParams();
+  const [creating, setCreating] = useState(false);
+  const [title, setTitle] = useState("");
+  const nav = useNavigate();
+  const tab = filter.get("status") || "active";
+  const rows = (data || []).filter(
+    (t) =>
+      (tab === "archived"
+        ? t.archived
+        : tab === "shared"
+          ? t.role !== "owner" && !t.archived
+          : !t.archived) && t.title.toLowerCase().includes(q.toLowerCase()),
+  );
+  return (
+    <>
+      <PageHeader
+        title="Your tests"
+        description="Good questions. A clear picture of learning."
+      >
+        <button
+          type="button"
+          className="primary"
+          onClick={() => setCreating(!creating)}
+        >
+          <Plus size={18} />
+          Create test
+        </button>
+      </PageHeader>
+      {creating && (
+        <section className="inline-panel">
+          <h2>Start with a title</h2>
+          <AsyncForm
+            label="Create test"
+            submit={async () => {
+              const t = await api<TestRecord>("/tests", { title });
+              nav("/tests/" + t.id);
+            }}
+          >
+            <Field label="Test title">
+              <input
+                autoFocus
+                placeholder="For example, Year 8 science"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                maxLength={180}
+                required
+              />
+            </Field>
+            <button type="button" onClick={() => setCreating(false)}>
+              Cancel
+            </button>
+          </AsyncForm>
+        </section>
+      )}
+      <div className="toolbar">
+        <div className="tabs" aria-label="Filter tests">
+          {[
+            ["active", "All tests"],
+            ["shared", "Shared with me"],
+            ["archived", "Archived"],
+          ].map(([key, label]) => (
+            <button
+              type="button"
+              key={key}
+              className={tab === key ? "selected" : ""}
+              onClick={() => setFilter({ status: key })}
+            >
+              {label}
+              {data && (
+                <span>
+                  {
+                    data.filter((t) =>
+                      key === "archived"
+                        ? t.archived
+                        : key === "shared"
+                          ? t.role !== "owner" && !t.archived
+                          : !t.archived,
+                    ).length
+                  }
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+        <label className="search">
+          <Search size={17} />
+          <input
+            aria-label="Search tests"
+            placeholder="Search tests…"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+        </label>
+      </div>
+      {error ? (
+        <>
+          <Notice>{error}</Notice>
+          <button type="button" onClick={() => void reload()}>
+            Try again
+          </button>
+        </>
+      ) : !data ? (
+        <Loading />
+      ) : rows.length ? (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Test name</th>
+                <th>Questions</th>
+                <th>Access</th>
+                <th>Last edited</th>
+                <th>
+                  <span className="sr-only">Open test</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((t) => (
+                <tr key={t.id}>
+                  <td>
+                    <Link className="test-name" to={"/tests/" + t.id}>
+                      <span className="test-icon">
+                        <FileText size={22} strokeWidth={1.5} />
+                      </span>
+                      <span>
+                        <strong>{t.title}</strong>
+                        <small>
+                          {t.versions
+                            ? `${t.versions} published ${t.versions === 1 ? "version" : "versions"}`
+                            : "Draft, ready for your questions"}
+                        </small>
+                      </span>
+                    </Link>
+                  </td>
+                  <td data-label="Questions">{t.questions.length}</td>
+                  <td data-label="Access">
+                    <span className="badge">
+                      {t.role === "owner"
+                        ? "Your test"
+                        : t.role === "edit"
+                          ? "Can edit"
+                          : "Can view"}
+                    </span>
+                  </td>
+                  <td data-label="Last edited">{formatDate(t.updated_at)}</td>
+                  <td>
+                    <Link
+                      className="icon"
+                      aria-label={"Open " + t.title}
+                      to={"/tests/" + t.id}
+                    >
+                      <ChevronRight size={18} />
+                    </Link>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <Empty
+          title={q ? "No matching tests" : "Make room for your first test"}
+        >
+          <p>
+            {q
+              ? "Try another title."
+              : "Start with a question, then build from there."}
+          </p>
+          <button
+            type="button"
+            className="primary"
+            onClick={() => setCreating(true)}
+          >
+            Create a test
+          </button>
+        </Empty>
+      )}
+      <aside className="tip">
+        <ShieldCheck size={23} />
+        <div>
+          <strong>A familiar test, a focused environment.</strong>
+          <p>
+            Turn on Safe Exam Browser when you create a delivery. Students use
+            the same test link on Windows, macOS, or iOS/iPadOS.
+          </p>
+        </div>
+        <Link to="/help">
+          How delivery works <ChevronRight size={16} />
+        </Link>
+      </aside>
+    </>
+  );
+}
+function Sharing({
+  kind,
+  id,
+  shares,
+  onChange,
+  owner,
+}: {
+  kind: string;
+  id: number;
+  shares: { teacher__email: string; role: string }[];
+  onChange: () => Promise<void>;
+  owner: boolean;
+}) {
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState("view");
+  return (
+    <section className="reading">
+      <h2>Share with a teacher</h2>
+      <p>
+        {kind === "tests"
+          ? "Share this original for viewing or editing. A teacher with access can also make an independent copy. Student results are not included."
+          : "Shared teachers can use these same student accounts in their own deliveries. Manage access also allows adding students and resetting passwords."}
+      </p>
+      {owner && (
+        <AsyncForm
+          label="Share access"
+          submit={async () => {
+            await api(`/${kind}/${id}/shares`, { email, role });
+            setEmail("");
+            await onChange();
+          }}
+        >
+          <Field label="Registered teacher’s email">
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+          </Field>
+          <Field label="Access">
+            <select value={role} onChange={(e) => setRole(e.target.value)}>
+              <option value="view">Can view</option>
+              <option value={kind === "tests" ? "edit" : "manage"}>
+                {kind === "tests" ? "Can edit" : "Can manage"}
+              </option>
+            </select>
+          </Field>
+        </AsyncForm>
+      )}
+      {shares.map((s) => (
+        <div className="share-row" key={s.teacher__email}>
+          <span>
+            {s.teacher__email}
+            <small>{s.role}</small>
+          </span>
+          {owner && (
+            <Confirm
+              label="Remove access"
+              onConfirm={async () => {
+                await api(
+                  `/${kind}/${id}/shares`,
+                  { email: s.teacher__email },
+                  "DELETE",
+                );
+                await onChange();
+              }}
+            >
+              Remove this teacher’s access? Existing published deliveries retain
+              their test snapshots.
+            </Confirm>
+          )}
+        </div>
+      ))}
+    </section>
+  );
+}
+function QuestionResponse({
+  q,
+  value,
+  onChange,
+  disabled = false,
+}: {
+  q: Question;
+  value: Answer | undefined;
+  onChange: (v: Answer) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="response">
+      {q.image && (
+        <img
+          className="question-image"
+          src={q.image}
+          alt="Question illustration"
+        />
+      )}
+      {["mcq", "multiple_select", "true_false"].includes(q.type) ? (
+        <fieldset disabled={disabled}>
+          <legend className="sr-only">
+            Choose{" "}
+            {q.type === "multiple_select"
+              ? "all correct answers"
+              : "one answer"}
+          </legend>
+          {q.options?.map((option, i) => (
+            <label
+              className={
+                "option " +
+                (Array.isArray(value) && value.includes(i) ? "chosen" : "")
+              }
+              key={i}
+            >
+              <input
+                type={q.type === "multiple_select" ? "checkbox" : "radio"}
+                name={"q-" + q.id}
+                checked={Array.isArray(value) && value.includes(i)}
+                onChange={() =>
+                  onChange(
+                    q.type === "multiple_select"
+                      ? Array.isArray(value) && value.includes(i)
+                        ? value.filter((v) => v !== i)
+                        : [...(Array.isArray(value) ? value : []), i]
+                      : [i],
+                  )
+                }
+              />
+              <span className="option-letter">
+                {String.fromCharCode(65 + i)}
+              </span>
+              <span>{option || "Untitled option"}</span>
+            </label>
+          ))}
+        </fieldset>
+      ) : (
+        <Field label={q.type === "essay" ? "Your response" : "Your answer"}>
+          {q.type === "short" || q.type === "essay" ? (
+            <textarea
+              disabled={disabled}
+              rows={q.type === "essay" ? 9 : 4}
+              value={typeof value === "string" ? value : ""}
+              onChange={(e) => onChange(e.target.value)}
+              maxLength={50000}
+            />
+          ) : (
+            <input
+              disabled={disabled}
+              type={q.type === "numerical" ? "text" : "text"}
+              inputMode={q.type === "numerical" ? "decimal" : undefined}
+              value={typeof value === "string" ? value : ""}
+              onChange={(e) => onChange(e.target.value)}
+              maxLength={50000}
+            />
+          )}
+        </Field>
+      )}
+    </div>
+  );
+}
+function TestEditor() {
+  const { id } = useParams();
+  const { data, setData, error, reload } = useResource<TestRecord>(
+    "/tests/" + id,
+  );
+  const [draft, setDraft] = useState<TestRecord | null>(null);
+  const [index, setIndex] = useState(0);
+  const [tab, setTab] = useSearchParams();
+  const [saved, setSaved] = useState("");
+  const [err, setErr] = useState("");
+  const [saving, setSaving] = useState(false);
+  const nav = useNavigate();
+  useEffect(() => {
+    if (data)
+      setDraft((current) =>
+        !current || current.id !== data.id
+          ? copyJSON(data)
+          : {
+              ...current,
+              shares: data.shares,
+              role: data.role,
+              archived: data.archived,
+              versions: data.versions,
+            },
+      );
+  }, [data]);
+  const dirty =
+    !!draft &&
+    !!data &&
+    JSON.stringify({ ...draft, shares: undefined }) !==
+      JSON.stringify({ ...data, shares: undefined });
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      dirty && currentLocation.pathname !== nextLocation.pathname,
+  );
+  useEffect(() => {
+    if (!dirty) return;
+    const fn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener("beforeunload", fn);
+    return () => window.removeEventListener("beforeunload", fn);
+  }, [dirty]);
+  if (error) return <Notice>{error}</Notice>;
+  if (!draft || !data) return <Loading />;
+  const canEdit = draft.role !== "view";
+  const selected = draft.questions[index];
+  const current = tab.get("tab") || "questions";
+  const update = (patch: Partial<Question>) =>
+    setDraft({
+      ...draft,
+      questions: draft.questions.map((q, i) =>
+        i === index ? { ...q, ...patch } : q,
+      ),
+    });
+  const save = async () => {
+    setSaving(true);
+    setErr("");
+    try {
+      const result = await api<TestRecord>(
+        "/tests/" + id,
+        {
+          title: draft.title,
+          description: draft.description,
+          questions: draft.questions,
+          updated_at: data.updated_at,
+        },
+        "PATCH",
+      );
+      const accepted = { ...result, shares: data.shares };
+      setData(accepted);
+      setDraft((current) =>
+        mergeDraftAcknowledgement(current || draft, draft, accepted),
+      );
+      setSaved("Submitted changes saved");
+      return true;
+    } catch (e) {
+      setErr(errorText(e));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <>
+      {blocker.state === "blocked" && (
+        <section
+          className="notice info"
+          role="dialog"
+          aria-label="Unsaved test changes"
+        >
+          <div>
+            <h2>Save your changes before leaving?</h2>
+            <p>Your draft has unsaved edits.</p>
+            <div className="actions">
+              <button
+                type="button"
+                disabled={saving}
+                className="primary"
+                onClick={async () => {
+                  if (await save()) blocker.proceed();
+                }}
+              >
+                Save and leave
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => blocker.proceed()}
+              >
+                Discard and leave
+              </button>
+              <button type="button" onClick={() => blocker.reset()}>
+                Keep editing
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+      <div className="breadcrumb">
+        <Link to="/">Tests</Link>
+        <ChevronRight size={15} />
+        <span>{draft.title}</span>
+      </div>
+      <PageHeader
+        title={draft.title}
+        description={`${draft.questions.length} questions, ${draft.questions.reduce((n, q) => n + q.points, 0)} points`}
+      >
+        {canEdit && (
+          <button
+            type="button"
+            disabled={saving || !dirty}
+            onClick={() => void save()}
+          >
+            {saving ? (
+              "Saving…"
+            ) : dirty ? (
+              "Save changes"
+            ) : (
+              <>
+                <Check size={17} />
+                Saved
+              </>
+            )}
+          </button>
+        )}
+        {draft.role === "owner" && !draft.archived && (
+          <button
+            type="button"
+            className="primary"
+            disabled={saving}
+            onClick={async () => {
+              if (dirty) {
+                await save();
+                return;
+              }
+              nav("/deliveries/new?test=" + id);
+            }}
+          >
+            <Send size={17} />
+            Create delivery
+          </button>
+        )}
+      </PageHeader>
+      {err && <Notice>{err}</Notice>}
+      {saved && !dirty && (
+        <p role="status" className="save-note">
+          {saved}
+        </p>
+      )}
+      <div className="toolbar">
+        <div className="tabs">
+          {["questions", "preview", "sharing", "settings"].map((t) => (
+            <button
+              type="button"
+              className={current === t ? "selected" : ""}
+              key={t}
+              onClick={() => setTab({ tab: t })}
+            >
+              {t[0].toUpperCase() + t.slice(1)}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          disabled={dirty || saving}
+          title={dirty ? "Save changes before making a copy" : undefined}
+          onClick={async () => {
+            try {
+              const copy = await api<TestRecord>("/tests/" + id, {});
+              nav("/tests/" + copy.id);
+            } catch (e) {
+              setErr(errorText(e));
+            }
+          }}
+        >
+          <Copy size={16} />
+          Make a copy
+        </button>
+      </div>
+      <fieldset disabled={saving} aria-busy={saving}>
+        {current === "questions" ? (
+          <div className="editor-grid">
+            <aside className="question-rail">
+              <div className="rail-head">
+                <h2>Questions</h2>
+                <span>{draft.questions.length}</span>
+              </div>
+              {draft.questions.map((q, i) => (
+                <button
+                  type="button"
+                  key={q.id}
+                  onClick={() => setIndex(i)}
+                  className={"question-nav " + (i === index ? "selected" : "")}
+                >
+                  <span>{i + 1}</span>
+                  <div>
+                    <strong>{q.prompt || "Untitled question"}</strong>
+                    <small>{questionNames[q.type]}</small>
+                  </div>
+                </button>
+              ))}
+              {canEdit && (
+                <button
+                  className="add-question"
+                  type="button"
+                  onClick={() => {
+                    setDraft({
+                      ...draft,
+                      questions: [...draft.questions, newQuestion()],
+                    });
+                    setIndex(draft.questions.length);
+                  }}
+                >
+                  <Plus size={17} />
+                  Add question
+                </button>
+              )}
+            </aside>
+            <section className="question-editor">
+              {selected ? (
+                <>
+                  <div className="question-heading">
+                    <h2>Question {index + 1}</h2>
+                    <div className="actions">
+                      {canEdit && (
+                        <>
+                          <button
+                            className="icon"
+                            type="button"
+                            aria-label="Move question up"
+                            disabled={index === 0}
+                            onClick={() => {
+                              const qs = [...draft.questions];
+                              [qs[index], qs[index - 1]] = [
+                                qs[index - 1],
+                                qs[index],
+                              ];
+                              setDraft({ ...draft, questions: qs });
+                              setIndex(index - 1);
+                            }}
+                          >
+                            <ChevronUp size={17} />
+                          </button>
+                          <button
+                            className="icon"
+                            type="button"
+                            aria-label="Move question down"
+                            disabled={index === draft.questions.length - 1}
+                            onClick={() => {
+                              const qs = [...draft.questions];
+                              [qs[index], qs[index + 1]] = [
+                                qs[index + 1],
+                                qs[index],
+                              ];
+                              setDraft({ ...draft, questions: qs });
+                              setIndex(index + 1);
+                            }}
+                          >
+                            <ChevronDown size={17} />
+                          </button>
+                          <button
+                            className="icon"
+                            type="button"
+                            aria-label="Duplicate question"
+                            onClick={() => {
+                              const qs = [...draft.questions];
+                              qs.splice(index + 1, 0, {
+                                ...copyJSON(selected),
+                                id: newId(),
+                              });
+                              setDraft({ ...draft, questions: qs });
+                              setIndex(index + 1);
+                            }}
+                          >
+                            <Copy size={17} />
+                          </button>
+                          <Confirm
+                            label="Delete question"
+                            onConfirm={async () => {
+                              setDraft({
+                                ...draft,
+                                questions: draft.questions.filter(
+                                  (_, i) => i !== index,
+                                ),
+                              });
+                              setIndex(Math.max(0, index - 1));
+                            }}
+                          >
+                            Delete this question from the draft?
+                          </Confirm>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <fieldset disabled={!canEdit}>
+                    <div className="form-row">
+                      <Field label="Question type">
+                        <select
+                          value={selected.type}
+                          onChange={(e) =>
+                            setDraft({
+                              ...draft,
+                              questions: draft.questions.map((q, i) =>
+                                i === index
+                                  ? {
+                                      ...newQuestion(
+                                        e.target.value as QuestionType,
+                                      ),
+                                      id: q.id,
+                                      prompt: q.prompt,
+                                      points: q.points,
+                                      image: q.image,
+                                    }
+                                  : q,
+                              ),
+                            })
+                          }
+                        >
+                          {Object.entries(questionNames).map(([key, label]) => (
+                            <option key={key} value={key}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                      <Field label="Points">
+                        <input
+                          type="number"
+                          min="0.1"
+                          max="1000"
+                          step="0.1"
+                          value={selected.points}
+                          onChange={(e) =>
+                            update({ points: Number(e.target.value) })
+                          }
+                        />
+                      </Field>
+                    </div>
+                    <Field label="Question">
+                      <textarea
+                        rows={4}
+                        placeholder="What would you like your students to answer?"
+                        value={selected.prompt}
+                        onChange={(e) => update({ prompt: e.target.value })}
+                      />
+                    </Field>
+                    <div className="media-tools">
+                      <label className="button">
+                        <ImagePlus size={16} />
+                        Add image
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="sr-only"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            const form = new FormData();
+                            form.append("file", file);
+                            try {
+                              const result = await api<{ url: string }>(
+                                `/tests/${id}/media`,
+                                form,
+                              );
+                              update({ image: result.url });
+                            } catch (x) {
+                              setErr(errorText(x));
+                            }
+                          }}
+                        />
+                      </label>
+                      {selected.image && (
+                        <button
+                          type="button"
+                          onClick={() => update({ image: undefined })}
+                        >
+                          Remove image
+                        </button>
+                      )}
+                    </div>
+                    {selected.image && (
+                      <img
+                        className="question-image"
+                        src={selected.image}
+                        alt="Question illustration"
+                      />
+                    )}
+                    {["mcq", "multiple_select", "true_false"].includes(
+                      selected.type,
+                    ) && (
+                      <div className="answer-editor">
+                        <h3>Answer options</h3>
+                        <p>
+                          Select{" "}
+                          {selected.type === "multiple_select"
+                            ? "all correct answers"
+                            : "the correct answer"}{" "}
+                          for automatic marking.
+                        </p>
+                        {selected.options?.map((option, i) => (
+                          <div className="option-edit" key={i}>
+                            <input
+                              aria-label={"Option " + (i + 1) + " is correct"}
+                              type={
+                                selected.type === "multiple_select"
+                                  ? "checkbox"
+                                  : "radio"
+                              }
+                              name="correct"
+                              checked={selected.correct?.includes(i) || false}
+                              onChange={() =>
+                                update({
+                                  correct:
+                                    selected.type === "multiple_select"
+                                      ? selected.correct?.includes(i)
+                                        ? selected.correct.filter(
+                                            (x) => x !== i,
+                                          )
+                                        : [...(selected.correct || []), i]
+                                      : [i],
+                                })
+                              }
+                            />
+                            <span>{String.fromCharCode(65 + i)}</span>
+                            <input
+                              aria-label={"Option " + (i + 1)}
+                              value={option}
+                              readOnly={selected.type === "true_false"}
+                              placeholder="Write an answer option"
+                              onChange={(e) =>
+                                update({
+                                  options: selected.options?.map((o, k) =>
+                                    k === i ? e.target.value : o,
+                                  ),
+                                })
+                              }
+                            />
+                            {selected.type !== "true_false" && (
+                              <button
+                                type="button"
+                                className="icon"
+                                disabled={(selected.options?.length || 0) <= 2}
+                                aria-label={"Remove option " + (i + 1)}
+                                onClick={() =>
+                                  update({
+                                    options: selected.options?.filter(
+                                      (_, k) => k !== i,
+                                    ),
+                                    correct: selected.correct
+                                      ?.filter((k) => k !== i)
+                                      .map((k) => (k > i ? k - 1 : k)),
+                                  })
+                                }
+                              >
+                                <X size={16} />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                        {selected.type !== "true_false" && (
+                          <button
+                            type="button"
+                            disabled={(selected.options?.length || 0) >= 20}
+                            onClick={() =>
+                              update({
+                                options: [...(selected.options || []), ""],
+                              })
+                            }
+                          >
+                            <Plus size={16} />
+                            Add option
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {selected.type === "blank" && (
+                      <>
+                        <Field
+                          label="Accepted answers"
+                          hint="One accepted answer per line. Leading and trailing spaces are ignored."
+                        >
+                          <textarea
+                            rows={4}
+                            value={selected.accepted?.join("\n") || ""}
+                            onChange={(e) =>
+                              update({ accepted: e.target.value.split("\n") })
+                            }
+                          />
+                        </Field>
+                        <label className="checkline">
+                          <input
+                            type="checkbox"
+                            checked={selected.case_sensitive || false}
+                            onChange={(e) =>
+                              update({ case_sensitive: e.target.checked })
+                            }
+                          />
+                          Match letter case
+                        </label>
+                      </>
+                    )}
+                    {selected.type === "numerical" && (
+                      <div className="form-row">
+                        <Field label="Correct numerical answer">
+                          <input
+                            inputMode="decimal"
+                            value={selected.answer || ""}
+                            onChange={(e) => update({ answer: e.target.value })}
+                          />
+                        </Field>
+                        <Field label="Allowed tolerance">
+                          <input
+                            inputMode="decimal"
+                            value={selected.tolerance || "0"}
+                            onChange={(e) =>
+                              update({ tolerance: e.target.value })
+                            }
+                          />
+                        </Field>
+                      </div>
+                    )}
+                    {["short", "essay"].includes(selected.type) && (
+                      <Field
+                        label="Marking rubric"
+                        hint="Only teachers can see this guidance."
+                      >
+                        <textarea
+                          rows={5}
+                          placeholder="What should a strong answer include?"
+                          value={selected.rubric || ""}
+                          onChange={(e) => update({ rubric: e.target.value })}
+                        />
+                      </Field>
+                    )}
+                  </fieldset>
+                  <div className="editor-foot">
+                    <span>
+                      {["short", "essay"].includes(selected.type)
+                        ? "Manually marked"
+                        : "Automatically marked"}
+                    </span>
+                    <span>
+                      Changes affect this draft. Published deliveries keep their
+                      version.
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <Empty title="What will you ask first?">
+                  <p>Choose from seven question types.</p>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      className="primary"
+                      onClick={() => {
+                        setDraft({ ...draft, questions: [newQuestion()] });
+                        setIndex(0);
+                      }}
+                    >
+                      Add your first question
+                    </button>
+                  )}
+                </Empty>
+              )}
+            </section>
+          </div>
+        ) : current === "preview" ? (
+          <section className="preview reading">
+            <Notice kind="info">
+              Teacher preview. Responses here are not saved.
+            </Notice>
+            {draft.questions.map((q, i) => (
+              <article className="preview-question" key={q.id}>
+                <span className="muted">
+                  Question {i + 1} / {draft.questions.length}
+                </span>
+                <h2>{q.prompt || "Untitled question"}</h2>
+                <p>
+                  {q.points} {q.points === 1 ? "point" : "points"}
+                </p>
+                <PreviewResponse q={q} />
+              </article>
+            ))}
+          </section>
+        ) : current === "sharing" ? (
+          <Sharing
+            kind="tests"
+            id={draft.id}
+            shares={data.shares || []}
+            onChange={reload}
+            owner={draft.role === "owner"}
+          />
+        ) : (
+          <section className="reading">
+            <h2>Test settings</h2>
+            <Field label="Test title">
+              <input
+                disabled={!canEdit}
+                value={draft.title}
+                maxLength={180}
+                onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+              />
+            </Field>
+            <Field label="Instructions">
+              <textarea
+                disabled={!canEdit}
+                rows={5}
+                value={draft.description}
+                onChange={(e) =>
+                  setDraft({ ...draft, description: e.target.value })
+                }
+              />
+            </Field>
+            {canEdit && (
+              <button
+                type="button"
+                className="primary"
+                disabled={!dirty || saving}
+                onClick={() => void save()}
+              >
+                Save settings
+              </button>
+            )}
+            {draft.role === "owner" && (
+              <div className="danger-area">
+                <h3>{draft.archived ? "Restore test" : "Archive test"}</h3>
+                <p>Published deliveries and student results are retained.</p>
+                <Confirm
+                  label={draft.archived ? "Restore test" : "Archive test"}
+                  onConfirm={async () => {
+                    await api(
+                      "/tests/" + id,
+                      { archived: !draft.archived },
+                      "PATCH",
+                    );
+                    await reload();
+                  }}
+                >
+                  Change this test’s archive status?
+                </Confirm>
+              </div>
+            )}
+          </section>
+        )}
+      </fieldset>
+    </>
+  );
+}
+function PreviewResponse({ q }: { q: Question }) {
+  const [value, setValue] = useState<Answer>();
+  return <QuestionResponse q={q} value={value} onChange={setValue} />;
+}
+function RosterList() {
+  const { data, error, reload } = useResource<Roster[]>("/rosters");
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  const nav = useNavigate();
+  return (
+    <>
+      <PageHeader
+        title="Student rosters"
+        description="One student account. Every test they’re assigned."
+      >
+        <button
+          type="button"
+          className="primary"
+          onClick={() => setOpen(!open)}
+        >
+          <Plus size={18} />
+          Create roster
+        </button>
+      </PageHeader>
+      {open && (
+        <section className="inline-panel">
+          <AsyncForm
+            label="Create roster"
+            submit={async () => {
+              const r = await api<Roster>("/rosters", { title });
+              nav("/rosters/" + r.id);
+            }}
+          >
+            <Field label="Roster name">
+              <input
+                placeholder="For example, Year 8 · Class A"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                required
+              />
+            </Field>
+          </AsyncForm>
+        </section>
+      )}
+      {error ? (
+        <Notice>{error}</Notice>
+      ) : !data ? (
+        <Loading />
+      ) : data.length ? (
+        <table>
+          <thead>
+            <tr>
+              <th>Roster</th>
+              <th>Students</th>
+              <th>Access</th>
+              <th>Owner</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.map((r) => (
+              <tr key={r.id}>
+                <td>
+                  <Link className="test-name" to={"/rosters/" + r.id}>
+                    <Users size={21} />
+                    <strong>{r.title}</strong>
+                  </Link>
+                </td>
+                <td data-label="Students">{r.count}</td>
+                <td data-label="Access">{r.role}</td>
+                <td data-label="Owner">{r.owner}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <Empty title="Bring your class together">
+          <p>
+            Create a roster, generate student logins, and share access with
+            another teacher.
+          </p>
+        </Empty>
+      )}
+      <aside className="tip">
+        <LockKeyhole size={23} />
+        <p>
+          Passwords can be printed or exported when generated. Later, a teacher
+          with manage access can reset them.
+        </p>
+        <button type="button" onClick={() => void reload()}>
+          Refresh rosters
+        </button>
+      </aside>
+    </>
+  );
+}
+function RosterDetail() {
+  const { id } = useParams();
+  const { data, error, reload } = useResource<Roster>("/rosters/" + id);
+  const [names, setNames] = useState("");
+  const [credentials, setCredentials] = useState<Record<string, string>[]>([]);
+  const [single, setSingle] = useState<{
+    username: string;
+    password: string;
+  } | null>(null);
+  const [tab, setTab] = useSearchParams();
+  const [err, setErr] = useState("");
+  if (error) return <Notice>{error}</Notice>;
+  if (!data) return <Loading />;
+  const manage = data.role !== "view";
+  return (
+    <>
+      <div className="breadcrumb">
+        <Link to="/rosters">Student rosters</Link>
+        <ChevronRight size={15} />
+        <span>{data.title}</span>
+      </div>
+      <PageHeader
+        title={data.title}
+        description={`${data.count} students, reusable across shared teacher accounts`}
+      />
+      <div className="toolbar">
+        <div className="tabs">
+          <button
+            type="button"
+            className={tab.get("tab") !== "sharing" ? "selected" : ""}
+            onClick={() => setTab({})}
+          >
+            Students
+          </button>
+          <button
+            type="button"
+            className={tab.get("tab") === "sharing" ? "selected" : ""}
+            onClick={() => setTab({ tab: "sharing" })}
+          >
+            Sharing
+          </button>
+        </div>
+      </div>
+      {tab.get("tab") === "sharing" ? (
+        <Sharing
+          kind="rosters"
+          id={data.id}
+          shares={data.shares || []}
+          onChange={reload}
+          owner={data.role === "owner"}
+        />
+      ) : (
+        <>
+          {err && <Notice>{err}</Notice>}
+          {manage && (
+            <details className="inline-panel">
+              <summary>
+                <Plus size={17} />
+                Add students and generate logins
+              </summary>
+              <AsyncForm
+                label="Generate credentials"
+                submit={async () => {
+                  const students = names
+                    .split("\n")
+                    .filter((s) => s.trim())
+                    .map((line) => {
+                      const [first_name, ...last] = line.split(",");
+                      return {
+                        first_name: first_name.trim(),
+                        last_name: last.join(",").trim(),
+                      };
+                    });
+                  const r = await api<{
+                    credentials: Record<string, string>[];
+                  }>("/rosters/" + id, { students });
+                  setCredentials(r.credentials);
+                  setNames("");
+                  await reload();
+                }}
+              >
+                <Field
+                  label="Student names"
+                  hint="One student per line, formatted First name, Last name. Up to 200 at a time."
+                >
+                  <textarea
+                    rows={5}
+                    placeholder={"Alex, Chen\nSam, Taylor"}
+                    value={names}
+                    onChange={(e) => setNames(e.target.value)}
+                    required
+                  />
+                </Field>
+              </AsyncForm>
+            </details>
+          )}
+          {credentials.length > 0 && (
+            <section className="credential-panel">
+              <h2>Save these student logins</h2>
+              <p>
+                Passwords are shown only now. Keep this export somewhere
+                private.
+              </p>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Student</th>
+                    <th>Username</th>
+                    <th>Password</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {credentials.map((c) => (
+                    <tr key={c.id}>
+                      <td>
+                        {c.first_name} {c.last_name}
+                      </td>
+                      <td>
+                        <code>{c.username}</code>
+                      </td>
+                      <td>
+                        <code>{c.password}</code>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="actions">
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() =>
+                    downloadCSV("student-logins.csv", [
+                      ["First name", "Last name", "Username", "Password"],
+                      ...credentials.map((c) => [
+                        c.first_name,
+                        c.last_name,
+                        c.username,
+                        c.password,
+                      ]),
+                    ])
+                  }
+                >
+                  <Download size={16} />
+                  Export logins
+                </button>
+                <button type="button" onClick={() => setCredentials([])}>
+                  I’ve saved them
+                </button>
+              </div>
+            </section>
+          )}
+          {single && (
+            <Notice kind="info">
+              New password for <strong>{single.username}</strong>:{" "}
+              <code>{single.password}</code>{" "}
+              <button type="button" onClick={() => setSingle(null)}>
+                Dismiss
+              </button>
+            </Notice>
+          )}
+          {data.students?.length ? (
+            <table>
+              <thead>
+                <tr>
+                  <th>Student</th>
+                  <th>Username</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.students.map((s) => (
+                  <tr key={s.id}>
+                    <td>
+                      <strong>
+                        {s.first_name} {s.last_name}
+                      </strong>
+                    </td>
+                    <td data-label="Username">{s.username}</td>
+                    <td data-label="Status">
+                      <span className="badge">
+                        {s.active ? "Active" : "Disabled"}
+                      </span>
+                    </td>
+                    <td>
+                      {manage && (
+                        <Confirm
+                          label="Reset password"
+                          onConfirm={async () => {
+                            try {
+                              setSingle(
+                                await api(
+                                  `/rosters/${id}/students/${s.id}/reset`,
+                                  {},
+                                ),
+                              );
+                            } catch (e) {
+                              setErr(errorText(e));
+                            }
+                          }}
+                        >
+                          Reset {s.first_name}’s password? This changes their
+                          login for all teachers who use the account.
+                        </Confirm>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <Empty title="This roster is ready for students">
+              <p>
+                Add names above to generate individual usernames and passwords.
+              </p>
+            </Empty>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+function DeliveryList() {
+  const { data, error } = useResource<Delivery[]>("/deliveries", 15000);
+  return (
+    <>
+      <PageHeader
+        title="Test deliveries"
+        description="One version of a test, one link for your students."
+      >
+        <Link className="button primary" to="/deliveries/new">
+          <Plus size={18} />
+          Create delivery
+        </Link>
+      </PageHeader>
+      {error ? (
+        <Notice>{error}</Notice>
+      ) : !data ? (
+        <Loading />
+      ) : data.length ? (
+        <table>
+          <thead>
+            <tr>
+              <th>Delivery</th>
+              <th>Environment</th>
+              <th>Attempts</th>
+              <th>Status</th>
+              <th>Duration</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.map((d) => (
+              <tr key={d.id}>
+                <td>
+                  <Link className="test-name" to={"/deliveries/" + d.id}>
+                    <Send size={21} />
+                    <span>
+                      <strong>{d.title}</strong>
+                      <small>Version {d.version}</small>
+                    </span>
+                  </Link>
+                </td>
+                <td data-label="Environment">
+                  {d.seb_required ? (
+                    <>
+                      <ShieldCheck size={15} /> Safe Exam Browser
+                    </>
+                  ) : (
+                    "Normal browser allowed"
+                  )}
+                </td>
+                <td data-label="Attempts">
+                  {d.submitted_count} / {d.attempt_count} submitted
+                </td>
+                <td data-label="Status">
+                  <span
+                    className={
+                      "badge " +
+                      (!d.ready ? "warning" : d.closed ? "" : "success")
+                    }
+                  >
+                    {d.closed
+                      ? "Closed"
+                      : !d.ready
+                        ? "SEB setup needed"
+                        : d.opens_at && new Date(d.opens_at) > new Date()
+                          ? "Scheduled"
+                          : "Open"}
+                  </span>
+                </td>
+                <td data-label="Duration">{d.duration_minutes} min</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <Empty title="Ready when your test is">
+          <p>
+            Create a delivery to choose entry methods, set a schedule, and get a
+            student link.
+          </p>
+        </Empty>
+      )}
+    </>
+  );
+}
+function CreateDelivery() {
+  const [params] = useSearchParams();
+  const { data: tests } = useResource<TestRecord[]>("/tests");
+  const { data: rosters } = useResource<Roster[]>("/rosters");
+  const [test, setTest] = useState(params.get("test") || "");
+  const [title, setTitle] = useState("");
+  const [entry, setEntry] = useState("name");
+  const [roster, setRoster] = useState("");
+  const [seb, setSeb] = useState(true);
+  const [sebDraft, setSebDraft] = useState(emptySebDraft);
+  const [duration, setDuration] = useState(45);
+  const [attempts, setAttempts] = useState(1);
+  const [opens, setOpens] = useState("");
+  const [closes, setCloses] = useState("");
+  const [fields, setFields] = useState<InfoField[]>([]);
+  const nav = useNavigate();
+  return (
+    <>
+      <div className="breadcrumb">
+        <Link to="/deliveries">Deliveries</Link>
+        <ChevronRight size={15} />
+        <span>New delivery</span>
+      </div>
+      <PageHeader
+        title="Make it ready for your class"
+        description="Publishing freezes a test version. You can keep editing the original."
+      />
+      <section className="reading">
+        <AsyncForm
+          label="Create delivery"
+          submit={async () => {
+            const d = await api<Delivery & { quit_password: string }>(
+              "/deliveries",
+              {
+                test_id: Number(test),
+                title:
+                  title || tests?.find((t) => t.id === Number(test))?.title,
+                entry_mode: entry,
+                roster_id: entry === "name" ? null : Number(roster),
+                seb_required: seb,
+                ...(seb ? configurationPayload(sebDraft) : {}),
+                duration_minutes: duration,
+                max_attempts: attempts,
+                opens_at: opens ? new Date(opens).toISOString() : null,
+                closes_at: closes ? new Date(closes).toISOString() : null,
+                fields,
+              },
+            );
+            secretsInMemory.set(d.id, d.quit_password);
+            nav("/deliveries/" + d.id);
+          }}
+        >
+          <h2>Test and environment</h2>
+          <Field label="Test">
+            <select
+              value={test}
+              onChange={(e) => setTest(e.target.value)}
+              required
+            >
+              <option value="">Choose a test</option>
+              {tests
+                ?.filter((t) => t.role === "owner" && !t.archived)
+                .map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.title} ({t.questions.length} questions)
+                  </option>
+                ))}
+            </select>
+          </Field>
+          <Field
+            label="Delivery title"
+            hint="Leave blank to use the test title."
+          >
+            <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="For example, Class A, December assessment"
+              maxLength={180}
+            />
+          </Field>
+          <label className="checkline">
+            <input
+              type="checkbox"
+              checked={seb}
+              onChange={(e) => setSeb(e.target.checked)}
+            />
+            <span>
+              <strong>Require Safe Exam Browser</strong>
+              <small>
+                Windows, macOS, and iOS/iPadOS. Configure the exam here; Automatic
+                mode needs no manual keys.
+              </small>
+            </span>
+          </label>
+          {seb && (
+            <SebConfigurationFields value={sebDraft} onChange={setSebDraft} />
+          )}
+          <h2>Student entry</h2>
+          <Field label="Allowed entry methods">
+            <select value={entry} onChange={(e) => setEntry(e.target.value)}>
+              <option value="name">First and last name</option>
+              <option value="account">Student username and password</option>
+              <option value="both">Let students choose either method</option>
+            </select>
+          </Field>
+          {entry !== "name" && (
+            <Field label="Assigned roster">
+              <select
+                value={roster}
+                onChange={(e) => setRoster(e.target.value)}
+                required
+              >
+                <option value="">Choose a roster</option>
+                {rosters?.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.title}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+          {entry !== "account" && (
+            <p className="muted">
+              Name entry does not verify identity. Attempt limits for these
+              students apply to the current browser session.
+            </p>
+          )}
+          <h3>Optional student information</h3>
+          <p className="muted">
+            First and last name are always required for name entry.
+          </p>
+          {fields.map((f, i) => (
+            <div className="custom-field" key={f.id}>
+              <div className="form-row">
+                <Field label="Field label">
+                  <input
+                    value={f.label}
+                    onChange={(e) =>
+                      setFields(
+                        fields.map((s, k) =>
+                          k === i ? { ...s, label: e.target.value } : s,
+                        ),
+                      )
+                    }
+                    required
+                  />
+                </Field>
+                <Field label="Field type">
+                  <select
+                    value={f.type}
+                    onChange={(e) =>
+                      setFields(
+                        fields.map((s, k) =>
+                          k === i
+                            ? {
+                                ...s,
+                                type: e.target.value as InfoField["type"],
+                              }
+                            : s,
+                        ),
+                      )
+                    }
+                  >
+                    <option value="text">Text</option>
+                    <option value="number">Number</option>
+                    <option value="date">Date</option>
+                    <option value="select">Dropdown</option>
+                  </select>
+                </Field>
+                <button
+                  type="button"
+                  className="icon"
+                  aria-label="Remove optional field"
+                  onClick={() => setFields(fields.filter((_, k) => k !== i))}
+                >
+                  <Trash2 size={17} />
+                </button>
+              </div>
+              {f.type === "select" && (
+                <Field label="Dropdown options, one per line">
+                  <textarea
+                    value={f.options?.join("\n") || ""}
+                    onChange={(e) =>
+                      setFields(
+                        fields.map((s, k) =>
+                          k === i
+                            ? { ...s, options: e.target.value.split("\n") }
+                            : s,
+                        ),
+                      )
+                    }
+                  />
+                </Field>
+              )}
+            </div>
+          ))}
+          <button
+            type="button"
+            onClick={() =>
+              setFields([
+                ...fields,
+                { id: newId(), label: "", type: "text" },
+              ])
+            }
+          >
+            <Plus size={16} />
+            Add optional field
+          </button>
+          <h2>Timing and attempts</h2>
+          <div className="form-row">
+            <Field label="Duration in minutes">
+              <input
+                type="number"
+                min={1}
+                max={1440}
+                required
+                value={duration}
+                onChange={(e) => setDuration(Number(e.target.value))}
+              />
+            </Field>
+            <Field label="Attempts per student">
+              <input
+                type="number"
+                min={1}
+                max={100}
+                required
+                value={attempts}
+                onChange={(e) => setAttempts(Number(e.target.value))}
+              />
+            </Field>
+          </div>
+          <div className="form-row">
+            <Field
+              label="Opens at"
+              hint="Optional. Uses your current device’s timezone."
+            >
+              <input
+                type="datetime-local"
+                value={opens}
+                onChange={(e) => setOpens(e.target.value)}
+              />
+            </Field>
+            <Field
+              label="Closes at"
+              hint="Optional. Running attempts end at closing time."
+            >
+              <input
+                type="datetime-local"
+                value={closes}
+                onChange={(e) => setCloses(e.target.value)}
+              />
+            </Field>
+          </div>
+        </AsyncForm>
+      </section>
+    </>
+  );
+}
+function DeliveryMonitor() {
+  const { id } = useParams();
+  const { data, error, reload } = useResource<{
+    delivery: Delivery;
+    attempts: Attempt[];
+  }>("/deliveries/" + id + "/monitor", 10000);
+  const [tab, setTab] = useSearchParams();
+  const [err, setErr] = useState("");
+  const [selected, setSelected] = useState<Attempt | null>(null);
+  const [grades, setGrades] = useState<Record<string, Grade>>({});
+  const [student, setStudent] = useState("");
+  const [retakes, setRetakes] = useState(2);
+  const [extra, setExtra] = useState(0);
+  const { data: rosters } = useResource<Roster[]>("/rosters");
+  const [students, setStudents] = useState<Roster["students"]>([]);
+  const [supervisor, setSupervisor] = useState(
+    () => secretsInMemory.get(id || "") || "",
+  );
+  useEffect(() => {
+    if (data?.delivery.roster_id)
+      api<Roster>("/rosters/" + data.delivery.roster_id)
+        .then((r) => setStudents(r.students))
+        .catch(() => {});
+  }, [data?.delivery.roster_id]);
+  if (error) return <Notice>{error}</Notice>;
+  if (!data) return <Loading />;
+  const { delivery: d, attempts } = data;
+  const current = tab.get("tab") || "progress";
+  const change = async (body: unknown) => {
+    await api("/deliveries/" + id, body, "PATCH");
+    await reload();
+  };
+  return (
+    <>
+      <div className="breadcrumb">
+        <Link to="/deliveries">Deliveries</Link>
+        <ChevronRight size={15} />
+        <span>{d.title}</span>
+      </div>
+      <PageHeader
+        title={d.title}
+        description={`Test version ${d.version}, ${d.question_count} questions, ${d.duration_minutes} minutes`}
+      >
+        <a className="button" href={"/api/v1/deliveries/" + id + "/export"}>
+          <Download size={16} />
+          Export results
+        </a>
+        <Link className="button primary" to={"/join/" + id} target="_blank">
+          <ExternalLink size={16} />
+          Student entry page
+        </Link>
+      </PageHeader>
+      {err && <Notice>{err}</Notice>}
+      {supervisor && (
+        <section className="credential-panel">
+          <h2>Save your supervisor password</h2>
+          <p>This password exits SEB in an emergency. It is shown only now.</p>
+          <code>{supervisor}</code>
+          <button
+            type="button"
+            onClick={() => {
+              setSupervisor("");
+              secretsInMemory.delete(id || "");
+            }}
+          >
+            I’ve saved it
+          </button>
+        </section>
+      )}
+      <div className="delivery-summary">
+        <div>
+          <span>Environment</span>
+          <strong>
+            {d.seb_required ? "Safe Exam Browser" : "Normal browser allowed"}
+          </strong>
+        </div>
+        <div>
+          <span>Submitted</span>
+          <strong>
+            {attempts.filter((a) => a.status === "submitted").length} /{" "}
+            {attempts.length}
+          </strong>
+        </div>
+        <div>
+          <span>Results</span>
+          <strong>
+            {d.released ? "Released to students" : "Held for review"}
+          </strong>
+        </div>
+        <div>
+          <span>Delivery</span>
+          <strong>
+            {d.closed ? "Closed" : d.ready ? "Ready" : "Setup needed"}
+          </strong>
+        </div>
+      </div>
+      <div className="link-box">
+        <label htmlFor="student-link">Student link</label>
+        <input id="student-link" readOnly value={d.launch_url || ""} />
+        <button
+          type="button"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(d.launch_url || "");
+              setErr("");
+            } catch {
+              setErr("Select and copy the student link manually.");
+            }
+          }}
+        >
+          <Copy size={16} />
+          Copy link
+        </button>
+      </div>
+      <div className="toolbar">
+        <div className="tabs">
+          {[
+            ["progress", "Live progress"],
+            ["setup", "SEB & settings"],
+            ["accommodations", "Accommodations"],
+          ].map(([key, label]) => (
+            <button
+              type="button"
+              key={key}
+              className={current === key ? "selected" : ""}
+              onClick={() => {
+                setSelected(null);
+                setTab({ tab: key });
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {current === "progress" ? (
+        <>
+          {!d.ready && (
+            <Notice kind="info">
+              Finish Strict verification setup before sharing this delivery with
+              students, or switch to Automatic verification before any attempt
+              starts.
+            </Notice>
+          )}
+          {selected ? (
+            <section className="reading">
+              <button type="button" onClick={() => setSelected(null)}>
+                <ChevronLeft size={16} />
+                All attempts
+              </button>
+              <h2>
+                {selected.first_name} {selected.last_name}
+              </h2>
+              <p>
+                {selected.username}, submitted{" "}
+                {formatDate(selected.submitted_at)}
+              </p>
+              {Object.entries(selected.information || {}).map(
+                ([key, value]) => (
+                  <p key={key}>
+                    {d.fields.find((f) => f.id === key)?.label || key}: {value}
+                  </p>
+                ),
+              )}
+              <AsyncForm
+                label="Save grades"
+                submit={async () => {
+                  await api(
+                    "/attempts/" + selected.id + "/manage",
+                    { grades },
+                    "PATCH",
+                  );
+                  setSelected(null);
+                  await reload();
+                }}
+              >
+                {selected.questions.map((q, i) => (
+                  <article className="grade-question" key={q.id}>
+                    <span className="muted">
+                      Question {i + 1}, {q.points} points
+                    </span>
+                    <h3>{q.prompt}</h3>
+                    {q.rubric && (
+                      <div className="rubric">
+                        <strong>Rubric</strong>
+                        <p>{q.rubric}</p>
+                      </div>
+                    )}
+                    <div className="student-answer">
+                      <strong>Student response</strong>
+                      <p>
+                        {Array.isArray(selected.answers[q.id])
+                          ? (selected.answers[q.id] as number[])
+                              .map((n) => q.options?.[n])
+                              .join("; ") || "No answer"
+                          : selected.answers[q.id] || "No answer"}
+                      </p>
+                    </div>
+                    <div className="form-row">
+                      <Field label="Points awarded">
+                        <input
+                          type="number"
+                          min={0}
+                          max={q.points}
+                          step="0.1"
+                          value={grades[q.id]?.score ?? ""}
+                          onChange={(e) =>
+                            setGrades({
+                              ...grades,
+                              [q.id]: {
+                                ...grades[q.id],
+                                feedback: grades[q.id]?.feedback || "",
+                                score:
+                                  e.target.value === ""
+                                    ? null
+                                    : Number(e.target.value),
+                              },
+                            })
+                          }
+                        />
+                      </Field>
+                      <Field label="Feedback">
+                        <textarea
+                          rows={2}
+                          value={grades[q.id]?.feedback || ""}
+                          onChange={(e) =>
+                            setGrades({
+                              ...grades,
+                              [q.id]: {
+                                ...grades[q.id],
+                                score: grades[q.id]?.score ?? null,
+                                feedback: e.target.value,
+                              },
+                            })
+                          }
+                        />
+                      </Field>
+                    </div>
+                  </article>
+                ))}
+              </AsyncForm>
+            </section>
+          ) : attempts.length ? (
+            <table>
+              <thead>
+                <tr>
+                  <th>Student</th>
+                  <th>Progress</th>
+                  <th>Last saved</th>
+                  <th>Marks</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {attempts.map((a) => (
+                  <tr key={a.id}>
+                    <td>
+                      <strong>
+                        {a.first_name} {a.last_name}
+                      </strong>
+                      <small>{a.username}</small>
+                    </td>
+                    <td data-label="Progress">
+                      <span
+                        className={
+                          "badge " +
+                          (a.blocked
+                            ? "warning"
+                            : a.status === "submitted"
+                              ? "success"
+                              : "")
+                        }
+                      >
+                        {a.blocked
+                          ? "Blocked"
+                          : a.status === "submitted"
+                            ? "Submitted"
+                            : `${Object.values(a.answers).filter((v) => (Array.isArray(v) ? v.length : !!v.trim())).length} / ${d.question_count} answered`}
+                      </span>
+                    </td>
+                    <td data-label="Last saved">{formatDate(a.last_seen)}</td>
+                    <td data-label="Marks">
+                      {a.status === "submitted"
+                        ? `${a.score} / ${a.total}${a.grading_complete ? "" : " (needs grading)"}`
+                        : "In progress"}
+                    </td>
+                    <td>
+                      <div className="actions">
+                        {a.status === "submitted" ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelected(a);
+                              setGrades(copyJSON(a.grades || {}));
+                            }}
+                          >
+                            Review & grade
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await api(
+                                  "/attempts/" + a.id + "/manage",
+                                  { extra_minutes: 5 },
+                                  "PATCH",
+                                );
+                                await reload();
+                              } catch (e) {
+                                setErr(errorText(e));
+                              }
+                            }}
+                          >
+                            Add 5 minutes
+                          </button>
+                        )}
+                        {a.blocked && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await api(
+                                  "/attempts/" + a.id + "/manage",
+                                  { unblock: true },
+                                  "PATCH",
+                                );
+                                await reload();
+                              } catch (e) {
+                                setErr(errorText(e));
+                              }
+                            }}
+                          >
+                            Allow continuation
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <Empty title="Waiting for your students">
+              <p>
+                Attempts will appear here when students start. Progress
+                refreshes every 10 seconds.
+              </p>
+            </Empty>
+          )}
+          <div className="release-bar">
+            <div>
+              <h3>Release results when you’re ready</h3>
+              <p>Students receive scores and feedback only after release.</p>
+            </div>
+            <Confirm
+              label={d.released ? "Hide results" : "Release results"}
+              onConfirm={() => change({ released: !d.released })}
+            >
+              {d.released
+                ? "Hide scores and feedback from students?"
+                : "Release current marks and feedback? Incomplete manual grading will be labelled as provisional."}
+            </Confirm>
+          </div>
+        </>
+      ) : current === "setup" ? (
+        <section className="reading">
+          {d.seb_required ? (
+            <SebDeliverySettings
+              delivery={d}
+              onSaved={reload}
+              onPassword={(password) => {
+                secretsInMemory.set(id || "", password);
+                setSupervisor(password);
+              }}
+            />
+          ) : (
+            <Notice kind="info">
+              This delivery allows normal browsers. Its environment was fixed at
+              publication.
+            </Notice>
+          )}
+          <h2>Results and access</h2>
+          <label className="checkline">
+            <input
+              type="checkbox"
+              checked={d.show_answers}
+              onChange={async (e) => {
+                try {
+                  await change({ show_answers: e.target.checked });
+                } catch (x) {
+                  setErr(errorText(x));
+                }
+              }}
+            />
+            Include correct answers when results are released
+          </label>
+          <dl className="details-list">
+            <div>
+              <dt>Opens</dt>
+              <dd>{d.opens_at ? formatDate(d.opens_at) : "Immediately"}</dd>
+            </div>
+            <div>
+              <dt>Closes</dt>
+              <dd>
+                {d.closes_at
+                  ? formatDate(d.closes_at)
+                  : "When you close the delivery"}
+              </dd>
+            </div>
+            <div>
+              <dt>Entry</dt>
+              <dd>
+                {d.entry_mode === "both"
+                  ? "Account or name entry"
+                  : d.entry_mode === "account"
+                    ? "Account only"
+                    : "First and last name"}
+              </dd>
+            </div>
+            <div>
+              <dt>Roster</dt>
+              <dd>
+                {rosters?.find((r) => r.id === d.roster_id)?.title ||
+                  "No roster assigned"}
+              </dd>
+            </div>
+          </dl>
+          <Confirm
+            label={d.closed ? "Reopen delivery" : "Close delivery"}
+            onConfirm={() => change({ closed: !d.closed })}
+          >
+            {d.closed
+              ? "Allow new starts again within the delivery schedule?"
+              : "Prevent new attempts? Students already taking the test can finish within their deadlines."}
+          </Confirm>
+        </section>
+      ) : (
+        <section className="reading">
+          <h2>Extra time and retakes</h2>
+          <p>
+            Set accommodations before a student starts. For a running attempt,
+            add time from Live progress. A retake creates a separate attempt and
+            retains earlier results.
+          </p>
+          {d.roster_id ? (
+            <AsyncForm
+              label="Save accommodation"
+              submit={async () => {
+                await api("/deliveries/" + id + "/monitor", {
+                  student_id: student,
+                  max_attempts: retakes,
+                  extra_minutes: extra,
+                });
+                setErr("");
+              }}
+            >
+              <Field label="Student">
+                <select
+                  value={student}
+                  onChange={(e) => setStudent(e.target.value)}
+                  required
+                >
+                  <option value="">Choose a student</option>
+                  {students?.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.first_name} {s.last_name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <div className="form-row">
+                <Field label="Total allowed attempts">
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={retakes}
+                    onChange={(e) => setRetakes(Number(e.target.value))}
+                  />
+                </Field>
+                <Field label="Extra minutes per new attempt">
+                  <input
+                    type="number"
+                    min={0}
+                    max={1440}
+                    value={extra}
+                    onChange={(e) => setExtra(Number(e.target.value))}
+                  />
+                </Field>
+              </div>
+            </AsyncForm>
+          ) : (
+            <Notice kind="info">
+              Individual pre-test accommodations require assigned student
+              accounts. You can add time to running name-entry attempts from
+              Live progress.
+            </Notice>
+          )}
+        </section>
+      )}
+    </>
+  );
+}
+function Help() {
+  return (
+    <>
+      <PageHeader
+        title="A smooth start to test day"
+        description="Set up once, practise together, then deliver with confidence."
+      />
+      <div className="help-grid">
+        <section>
+          <ShieldCheck size={28} />
+          <h2>Safe Exam Browser</h2>
+          <ol>
+            <li>Ask students to install SEB from its official website.</li>
+            <li>Create a delivery with SEB required.</li>
+            <li>
+              Configure the exam on this website. Automatic verification
+              generates its Config Key without manual entry; Strict mode also
+              requires approved Browser Exam Keys.
+            </li>
+            <li>
+              Test the link on Windows, macOS, and iOS/iPadOS before using it with
+              your class.
+            </li>
+            <li>Keep your supervisor password available during the exam.</li>
+          </ol>
+          <a
+            href="https://safeexambrowser.org/download_en.html"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Official SEB downloads <ExternalLink size={15} />
+          </a>
+          <p>
+            The operating system may ask students to confirm opening SEB. If
+            automatic launch is blocked, use the launch button or download the
+            configuration file.
+          </p>
+        </section>
+        <section>
+          <Users size={28} />
+          <h2>Student identity</h2>
+          <p>
+            Account entry uses the roster assigned to a delivery. Share roster
+            access with another teacher to reuse the same accounts.
+          </p>
+          <p>
+            Name entry always requires a first and last name. Optional fields
+            are configured by the teacher. Names are self-reported and do not
+            establish identity.
+          </p>
+          <p>
+            Save generated passwords immediately. Teachers with manage access
+            can reset passwords, but cannot retrieve old ones.
+          </p>
+          <h2>Recovery and grading</h2>
+          <p>
+            Students should copy their recovery code before starting. It can
+            move an attempt to another session, closing access from the previous
+            session.
+          </p>
+          <p>
+            Brief interruptions preserve pending answers on the device. Only
+            acknowledged saves count as saved. The server controls deadlines and
+            does not accept late answers.
+          </p>
+          <p>
+            Objective questions are marked automatically. Short answers and
+            essays remain provisional until marked. Release results from the
+            delivery monitor.
+          </p>
+        </section>
+      </div>
+    </>
+  );
+}
+function StudentFrame({
+  children,
+  title,
+  detail,
+  tools,
+}: {
+  children: ReactNode;
+  title?: string;
+  detail?: string;
+  tools?: ReactNode;
+}) {
+  return (
+    <>
+      <header className="exam-top">
+        <Link className="brand" to="#">
+          <span className="brand-mark">
+            <BookOpen size={21} />
+          </span>
+          ExaTest
+        </Link>
+        <div>
+          <strong>{title || "Student test entry"}</strong>
+          {detail && <small>{detail}</small>}
+        </div>
+        <div className="exam-tools">{tools}</div>
+      </header>
+      <main className="exam-container">{children}</main>
+    </>
+  );
+}
+function Join() {
+  const { id } = useParams();
+  const { data: d, error } = useResource<Delivery>("/deliveries/" + id);
+  const [launch, setLaunch] = useState<{
+    config_url: string;
+    seb_url: string;
+  } | null>(null);
+  const [err, setErr] = useState("");
+  const started = React.useRef(false);
+  useEffect(() => {
+    if (!d || started.current) return;
+    started.current = true;
+    if (!d.seb_required) return;
+    api<{ config_url: string; seb_url: string }>(
+      "/deliveries/" + id + "/launch",
+      {},
+    )
+      .then((r) => {
+        setLaunch(r);
+        location.href = r.seb_url;
+      })
+      .catch((e) => setErr(errorText(e)));
+  }, [d, id]);
+  return (
+    <StudentFrame title={d?.title}>
+      <section className="student-entry">
+        <div className="entry-symbol">
+          <ShieldCheck size={30} />
+        </div>
+        <h1>{d?.title || "Getting your test ready"}</h1>
+        {error && <Notice>{error}</Notice>}
+        {err && <Notice>{err}</Notice>}
+        {!d && !error ? (
+          <Loading />
+        ) : (
+          d && (
+            <>
+              <p>
+                {d.question_count} questions, {d.duration_minutes} minutes
+              </p>
+              <dl className="details-list">
+                <div>
+                  <dt>Entry</dt>
+                  <dd>
+                    {d.entry_mode === "both"
+                      ? "Student login or first and last name"
+                      : d.entry_mode === "account"
+                        ? "Student username and password"
+                        : "First and last name"}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Environment</dt>
+                  <dd>
+                    {d.seb_required
+                      ? "Safe Exam Browser required"
+                      : "Normal browser allowed"}
+                  </dd>
+                </div>
+              </dl>
+              {d.seb_required ? (
+                <>
+                  <p>
+                    Your test opens in the Safe Exam Browser app. Confirm the
+                    browser’s prompt to continue.
+                  </p>
+                  {launch ? (
+                    <>
+                      <a className="button primary" href={launch.seb_url}>
+                        Open Safe Exam Browser
+                      </a>
+                      <a className="text-link" href={launch.config_url}>
+                        Download the exam configuration instead
+                      </a>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          setLaunch(
+                            await api("/deliveries/" + id + "/launch", {}),
+                          );
+                          setErr("");
+                        } catch (e) {
+                          setErr(errorText(e));
+                        }
+                      }}
+                    >
+                      Retry launch
+                    </button>
+                  )}
+                  <p className="muted">
+                    SEB not installed?{" "}
+                    <a
+                      href="https://safeexambrowser.org/download_en.html"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Get it from the official website.
+                    </a>
+                  </p>
+                </>
+              ) : (
+                <Link className="button primary" to={"/take/" + id}>
+                  Continue to student entry
+                </Link>
+              )}
+              <Link className="text-link" to={"/results/" + id}>
+                Already submitted? View your results
+              </Link>
+            </>
+          )
+        )}
+      </section>
+    </StudentFrame>
+  );
+}
+function StudentEntry() {
+  const { id } = useParams();
+  const { data: d, error } = useResource<Delivery>("/deliveries/" + id);
+  const [attempt, setAttempt] = useState<Attempt | null>(null);
+  const [mode, setMode] = useState("");
+  const [first, setFirst] = useState("");
+  const [last, setLast] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [info, setInfo] = useState<Record<string, string>>({});
+  const [recovery, setRecovery] = useState("");
+  const [err, setErr] = useState("");
+  const [recovering, setRecovering] = useState(false);
+  const [resuming, setResuming] = useState(true);
+  useEffect(() => {
+    if (!id) return;
+    let aid: string | null = null;
+    try {
+      aid = sessionStorage.getItem("exatest-attempt-" + id);
+    } catch {
+      setErr(
+        "Session storage is unavailable. Keep your recovery code to resume later.",
+      );
+    }
+    if (!aid) {
+      setResuming(false);
+      return;
+    }
+    let active = true;
+    sebProof(id)
+      .then((seb) => api<Attempt>("/attempts/" + aid + "/read", { seb }))
+      .then((a) => {
+        if (active) setAttempt(a);
+      })
+      .catch((e) => {
+        if (active) setErr(errorText(e));
+      })
+      .finally(() => {
+        if (active) setResuming(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [id]);
+  useEffect(() => {
+    if (d && !mode) setMode(d.entry_mode === "name" ? "name" : "account");
+  }, [d, mode]);
+  const accept = (a: Attempt) => {
+    try {
+      sessionStorage.setItem("exatest-attempt-" + id, a.id);
+    } catch {
+      setErr("Session storage is unavailable. Save your recovery code.");
+    }
+    setAttempt(a);
+  };
+  if (attempt) return <ExamRunner initial={attempt} onUpdate={setAttempt} />;
+  return (
+    <StudentFrame title={d?.title}>
+      <section className="student-entry">
+        <div className="entry-symbol">
+          {recovering ? (
+            <LockKeyhole size={28} />
+          ) : (
+            <ClipboardCheck size={28} />
+          )}
+        </div>
+        <h1>{recovering ? "Recover your attempt" : "Before you begin"}</h1>
+        <p>{d?.title || "Connecting to your test…"}</p>
+        {d?.instructions && (
+          <p className="test-instructions">{d.instructions}</p>
+        )}
+        {error && <Notice>{error}</Notice>}
+        {err && <Notice>{err}</Notice>}
+        {resuming ? (
+          <Loading />
+        ) : (
+          d && (
+            <>
+              {d.seb_required && (
+                <p className="environment">
+                  <ShieldCheck size={17} />
+                  Safe Exam Browser verification required
+                </p>
+              )}
+              {recovering ? (
+                <AsyncForm
+                  label="Recover attempt"
+                  submit={async () => {
+                    const a = await api<Attempt>(
+                      "/deliveries/" + id + "/recover",
+                      { recovery_code: recovery, seb: await sebProof(id!) },
+                    );
+                    accept(a);
+                  }}
+                >
+                  <Field label="Full recovery code">
+                    <textarea
+                      rows={3}
+                      value={recovery}
+                      onChange={(e) => setRecovery(e.target.value.trim())}
+                      required
+                      autoComplete="off"
+                    />
+                  </Field>
+                </AsyncForm>
+              ) : (
+                <>
+                  {d.entry_mode === "both" && (
+                    <div className="tabs entry-tabs">
+                      <button
+                        type="button"
+                        className={mode === "account" ? "selected" : ""}
+                        onClick={() => setMode("account")}
+                      >
+                        Student login
+                      </button>
+                      <button
+                        type="button"
+                        className={mode === "name" ? "selected" : ""}
+                        onClick={() => setMode("name")}
+                      >
+                        Enter your name
+                      </button>
+                    </div>
+                  )}
+                  <AsyncForm
+                    label="Start or resume test"
+                    submit={async () => {
+                      accept(
+                        await api<Attempt>("/deliveries/" + id + "/enter", {
+                          mode,
+                          username,
+                          password,
+                          first_name: first,
+                          last_name: last,
+                          information: info,
+                          seb: await sebProof(id!),
+                        }),
+                      );
+                      setPassword("");
+                    }}
+                  >
+                    {mode === "account" ? (
+                      <>
+                        <Field label="Student username">
+                          <input
+                            autoComplete="username"
+                            value={username}
+                            onChange={(e) => setUsername(e.target.value)}
+                            required
+                            autoCapitalize="none"
+                          />
+                        </Field>
+                        <Field label="Password">
+                          <input
+                            type="password"
+                            autoComplete="current-password"
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            required
+                          />
+                        </Field>
+                      </>
+                    ) : (
+                      <div className="form-row">
+                        <Field label="First name">
+                          <input
+                            autoComplete="given-name"
+                            value={first}
+                            onChange={(e) => setFirst(e.target.value)}
+                            required
+                            maxLength={100}
+                          />
+                        </Field>
+                        <Field label="Last name">
+                          <input
+                            autoComplete="family-name"
+                            value={last}
+                            onChange={(e) => setLast(e.target.value)}
+                            required
+                            maxLength={100}
+                          />
+                        </Field>
+                      </div>
+                    )}
+                    {d.fields.map((f) => (
+                      <Field key={f.id} label={f.label + " (optional)"}>
+                        {f.type === "select" ? (
+                          <select
+                            value={info[f.id] || ""}
+                            onChange={(e) =>
+                              setInfo({ ...info, [f.id]: e.target.value })
+                            }
+                          >
+                            <option value="">Choose an option</option>
+                            {f.options?.map((o) => (
+                              <option key={o}>{o}</option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            type={f.type === "text" ? "text" : f.type}
+                            value={info[f.id] || ""}
+                            onChange={(e) =>
+                              setInfo({ ...info, [f.id]: e.target.value })
+                            }
+                            maxLength={1000}
+                          />
+                        )}
+                      </Field>
+                    ))}
+                    <div className="entry-instructions">
+                      <Clock size={19} />
+                      <p>
+                        You have {d.duration_minutes} minutes. Your timer starts
+                        when your attempt is created. Unfinished work resumes
+                        with its original deadline.
+                      </p>
+                    </div>
+                  </AsyncForm>
+                </>
+              )}
+              <button
+                className="text-button"
+                type="button"
+                onClick={() => setRecovering(!recovering)}
+              >
+                {recovering ? "Back to student entry" : "Have a recovery code?"}
+              </button>
+              {d.seb_required && (
+                <Link className="text-link" to={"/join/" + id}>
+                  Return to SEB launch
+                </Link>
+              )}
+            </>
+          )
+        )}
+      </section>
+    </StudentFrame>
+  );
+}
+function StudentResults() {
+  const { id } = useParams();
+  const { data: d, error } = useResource<Delivery>("/deliveries/" + id);
+  const [mode, setMode] = useState("account");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [attempt, setAttempt] = useState<Attempt | null>(null);
+  if (attempt) return <Receipt initial={attempt} />;
+  return (
+    <StudentFrame title={d?.title}>
+      <section className="student-entry">
+        <h1>View submitted results</h1>
+        <p>
+          Sign in with your student account or use your recovery code. Scores
+          stay hidden until your teacher releases them.
+        </p>
+        {error && <Notice>{error}</Notice>}
+        <div className="tabs">
+          <button
+            type="button"
+            className={mode === "account" ? "selected" : ""}
+            onClick={() => setMode("account")}
+          >
+            Student login
+          </button>
+          <button
+            type="button"
+            className={mode === "code" ? "selected" : ""}
+            onClick={() => setMode("code")}
+          >
+            Recovery code
+          </button>
+        </div>
+        <AsyncForm
+          label="View submission"
+          submit={async () => {
+            const a =
+              mode === "account"
+                ? await api<Attempt>("/deliveries/" + id + "/results", {
+                    username,
+                    password,
+                  })
+                : await api<Attempt>("/deliveries/" + id + "/recover", {
+                    recovery_code: code,
+                  });
+            if (a.status !== "submitted")
+              throw new Error(
+                "This attempt is still running. Return to your test link in its required browser.",
+              );
+            setPassword("");
+            setAttempt(a);
+          }}
+        >
+          {mode === "account" ? (
+            <>
+              <Field label="Student username">
+                <input
+                  autoComplete="username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  required
+                />
+              </Field>
+              <Field label="Password">
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+              </Field>
+            </>
+          ) : (
+            <Field label="Recovery code">
+              <textarea
+                value={code}
+                onChange={(e) => setCode(e.target.value.trim())}
+                required
+              />
+            </Field>
+          )}
+        </AsyncForm>
+      </section>
+    </StudentFrame>
+  );
+}
+type Pending = {
+  answers: Record<string, Answer>;
+  flags: string[];
+  revision: number;
+};
+function ExamRunner({
+  initial,
+  onUpdate,
+}: {
+  initial: Attempt;
+  onUpdate: (a: Attempt) => void;
+}) {
+  const [a, setA] = useState(initial);
+  const [hydrating, setHydrating] = useState(true);
+  const ref = React.useRef(initial);
+  const [index, setIndex] = useState(0);
+  const [err, setErr] = useState("");
+  const [saveState, setSaveState] = useState("All answers saved");
+  const [dirty, setDirty] = useState(false);
+  const dirtyRef = React.useRef(false);
+  const busy = React.useRef(false);
+  const [remaining, setRemaining] = useState(0);
+  const [confirm, setConfirm] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [recovery, setRecovery] = useState(initial.recovery_code || "");
+  const [conflict, setConflict] = useState<Pending | null>(null);
+  const clockOffset = React.useRef(
+    new Date(initial.server_time).getTime() - Date.now(),
+  );
+  const key = "exatest-pending-" + initial.id;
+  const ended = React.useRef(false);
+  const persist = (next: Attempt) => {
+    void set(key, {
+      answers: next.answers,
+      flags: next.flags,
+      revision: next.revision,
+    }).catch(() =>
+      setErr(
+        "Device recovery storage is unavailable. Keep this page open and check that answers are saved.",
+      ),
+    );
+  };
+  const replace = (next: Attempt) => {
+    ref.current = next;
+    setA(next);
+  };
+  useEffect(() => {
+    let active = true;
+    void get<Pending>(key)
+      .then((p) => {
+        if (!active || !p || ref.current.status !== "running") return;
+        if (p.revision === initial.revision) {
+          const next = { ...initial, answers: p.answers, flags: p.flags };
+          ref.current = next;
+          setA(next);
+          dirtyRef.current = true;
+          setDirty(true);
+          setSaveState("Restored pending answers");
+        } else if (!sameAnswers(p.answers, initial.answers)) {
+          setConflict(p);
+          setSaveState("Answer versions need review");
+        } else void del(key);
+      })
+      .catch(() => {
+        if (active)
+          setErr(
+            "Device recovery storage could not be read. Your server-saved answers are available.",
+          );
+      })
+      .finally(() => {
+        if (active) setHydrating(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [key]);
+  const save = React.useCallback(
+    async (submit = false) => {
+      if (busy.current || ref.current.status !== "running" || conflict) return;
+      busy.current = true;
+      if (submit) setSubmitting(true);
+      setSaveState(submit ? "Submitting…" : "Saving answers…");
+      const snapshot = ref.current;
+      try {
+        const result = await api<Attempt>(
+          "/attempts/" + snapshot.id + "/" + (submit ? "submit" : "save"),
+          {
+            revision: snapshot.revision,
+            answers: snapshot.answers,
+            flags: snapshot.flags,
+            seb: await sebProof(snapshot.delivery_id),
+          },
+        );
+        clockOffset.current =
+          new Date(result.server_time).getTime() - Date.now();
+        const merged = mergeAcknowledgement(ref.current, snapshot, result);
+        const next = merged.attempt;
+        replace(next);
+        dirtyRef.current = merged.dirty;
+        setDirty(dirtyRef.current);
+        if (merged.pending) await set(key, merged.pending);
+        else if (dirtyRef.current) persist(next);
+        else await del(key);
+        setSaveState(
+          result.status === "submitted"
+            ? "Submission received"
+            : dirtyRef.current
+              ? "Changes pending"
+              : "All answers saved",
+        );
+        setErr("");
+        if (result.status === "submitted") {
+          onUpdate(result);
+          setConfirm(false);
+        }
+      } catch (e) {
+        setSaveState("Not saved yet");
+        if (e instanceof ApiError && e.status === 409) {
+          try {
+            const pendingAnswers = ref.current.answers;
+            const latest = await api<Attempt>(
+              "/attempts/" + snapshot.id + "/read",
+              { seb: await sebProof(snapshot.delivery_id) },
+            );
+            if (latest.status === "submitted") {
+              replace(latest);
+              onUpdate(latest);
+              return;
+            }
+            replace(latest);
+            setConflict({
+              answers: pendingAnswers,
+              flags: snapshot.flags,
+              revision: snapshot.revision,
+            });
+          } catch {}
+        }
+        setErr(errorText(e) + " Your pending answers remain on this device.");
+      } finally {
+        busy.current = false;
+        setSubmitting(false);
+      }
+    },
+    [conflict, key, onUpdate],
+  );
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (dirtyRef.current) void save();
+    }, 2000);
+    const online = () => {
+      if (dirtyRef.current) void save();
+    };
+    window.addEventListener("online", online);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("online", online);
+    };
+  }, [save]);
+  useEffect(() => {
+    const tick = () => {
+      const seconds = Math.max(
+        0,
+        Math.ceil(
+          (new Date(ref.current.deadline).getTime() -
+            Date.now() -
+            clockOffset.current) /
+            1000,
+        ),
+      );
+      setRemaining(seconds);
+      if (seconds > 0 && seconds <= 5 && dirtyRef.current) void save();
+      if (!seconds && ref.current.status === "running" && !ended.current) {
+        ended.current = true;
+        void sebProof(ref.current.delivery_id)
+          .then((seb) =>
+            api<Attempt>("/attempts/" + ref.current.id + "/read", { seb }),
+          )
+          .then((result) => {
+            replace(result);
+            if (result.status === "submitted") onUpdate(result);
+            else ended.current = false;
+          })
+          .catch((e) => {
+            setErr(
+              "Time has ended. Reconnect to retrieve your submission receipt. " +
+                errorText(e),
+            );
+            ended.current = false;
+          });
+      }
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [onUpdate, save]);
+  useEffect(() => {
+    const fn = (e: BeforeUnloadEvent) => {
+      if (dirtyRef.current) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener("beforeunload", fn);
+    return () => window.removeEventListener("beforeunload", fn);
+  }, []);
+  if (a.status === "submitted") return <Receipt initial={a} />;
+  if (hydrating)
+    return (
+      <StudentFrame title={a.title}>
+        <Loading />
+      </StudentFrame>
+    );
+  const q = a.questions[index];
+  const answered = Object.values(a.answers).filter((v) =>
+    Array.isArray(v) ? v.length : !!v.trim(),
+  ).length;
+  const change = (value: Answer) => {
+    const next = {
+      ...ref.current,
+      answers: { ...ref.current.answers, [q.id]: value },
+    };
+    replace(next);
+    dirtyRef.current = true;
+    setDirty(true);
+    setSaveState("Changes pending");
+    persist(next);
+    if (remaining <= 5) void save();
+  };
+  const toggleFlag = () => {
+    const next = {
+      ...ref.current,
+      flags: ref.current.flags.includes(q.id)
+        ? ref.current.flags.filter((id) => id !== q.id)
+        : [...ref.current.flags, q.id],
+    };
+    replace(next);
+    dirtyRef.current = true;
+    setDirty(true);
+    persist(next);
+  };
+  return (
+    <StudentFrame
+      title={a.title}
+      detail={a.first_name + " " + a.last_name}
+      tools={
+        <>
+          <span
+            className={"save-state " + (dirty ? "pending" : "")}
+            role="status"
+          >
+            {saveState}
+          </span>
+          <span className={"timer " + (remaining < 300 ? "urgent" : "")}>
+            <Clock size={18} />
+            {Math.floor(remaining / 60)}:
+            {String(remaining % 60).padStart(2, "0")}
+          </span>
+        </>
+      }
+    >
+      {recovery && (
+        <section className="recovery-banner">
+          <div>
+            <strong>Keep your recovery code</strong>
+            <p>Use this code if you need to reopen this attempt.</p>
+            <code>{recovery}</code>
+          </div>
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(recovery);
+              } catch {
+                setErr("Select and copy the recovery code manually.");
+              }
+            }}
+          >
+            Copy code
+          </button>
+          <button type="button" onClick={() => setRecovery("")}>
+            Dismiss
+          </button>
+        </section>
+      )}
+      {err && (
+        <Notice>
+          {err}{" "}
+          <button type="button" onClick={() => void save()}>
+            Retry save
+          </button>
+        </Notice>
+      )}
+      {conflict && (
+        <section className="conflict">
+          <h2>Two answer versions were found</h2>
+          <p>
+            A previous save may have succeeded while your connection dropped.
+            Choose which version to continue with.
+          </p>
+          <pre>
+            {JSON.stringify(
+              { device: conflict.answers, server: a.answers },
+              null,
+              2,
+            )}
+          </pre>
+          <button
+            type="button"
+            onClick={() => {
+              const next = {
+                ...ref.current,
+                answers: conflict.answers,
+                flags: conflict.flags,
+              };
+              replace(next);
+              dirtyRef.current = true;
+              setDirty(true);
+              persist(next);
+              setConflict(null);
+            }}
+          >
+            Use device answers
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void del(key);
+              dirtyRef.current = false;
+              setDirty(false);
+              setConflict(null);
+            }}
+          >
+            Use server answers
+          </button>
+        </section>
+      )}
+      <div className="exam-grid">
+        <aside className="exam-rail">
+          <h2>Your progress</h2>
+          <p>
+            {answered} of {a.questions.length} answered
+          </p>
+          <div className="question-dots">
+            {a.questions.map((item, i) => (
+              <button
+                type="button"
+                key={item.id}
+                aria-label={
+                  "Question " +
+                  (i + 1) +
+                  (a.flags.includes(item.id) ? ", flagged" : "")
+                }
+                aria-current={index === i ? "step" : undefined}
+                className={
+                  (index === i ? "current " : "") +
+                  (a.answers[item.id] !== undefined &&
+                  (Array.isArray(a.answers[item.id])
+                    ? (a.answers[item.id] as number[]).length
+                    : !!String(a.answers[item.id]).trim())
+                    ? "answered "
+                    : "") +
+                  (a.flags.includes(item.id) ? "flagged" : "")
+                }
+                onClick={() => setIndex(i)}
+              >
+                {i + 1}
+                {a.flags.includes(item.id) && <Flag size={10} />}
+              </button>
+            ))}
+          </div>
+          <p className="muted">
+            Flag a question to return to it before submitting.
+          </p>
+          <button type="button" onClick={() => setConfirm(true)}>
+            <ClipboardCheck size={17} />
+            Review & submit
+          </button>
+        </aside>
+        <section className="exam-question">
+          <div className="question-heading">
+            <span>
+              Question {index + 1} of {a.questions.length}
+            </span>
+            <button
+              type="button"
+              aria-pressed={a.flags.includes(q.id)}
+              onClick={toggleFlag}
+            >
+              <Flag size={16} />
+              {a.flags.includes(q.id)
+                ? "Flagged for review"
+                : "Flag for review"}
+            </button>
+          </div>
+          <h1>{q.prompt}</h1>
+          <p className="muted">
+            {q.points} {q.points === 1 ? "point" : "points"}
+            {q.type === "multiple_select" ? ", select all correct answers" : ""}
+          </p>
+          <fieldset disabled={remaining === 0 || !!conflict || submitting}>
+            <QuestionResponse q={q} value={a.answers[q.id]} onChange={change} />
+          </fieldset>
+          <div className="exam-bottom">
+            <button
+              type="button"
+              disabled={index === 0}
+              onClick={() => setIndex(index - 1)}
+            >
+              <ChevronLeft size={17} />
+              Previous
+            </button>
+            {index < a.questions.length - 1 ? (
+              <button
+                type="button"
+                className="primary"
+                onClick={() => setIndex(index + 1)}
+              >
+                Next question
+                <ChevronRight size={17} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="primary"
+                onClick={() => setConfirm(true)}
+              >
+                Review & submit
+              </button>
+            )}
+          </div>
+        </section>
+      </div>
+      {confirm && (
+        <section className="submission-panel" aria-label="Review submission">
+          <h2>Ready to hand it in?</h2>
+          <p>
+            {answered} of {a.questions.length} questions answered.{" "}
+            {a.flags.length} flagged for review.
+          </p>
+          {answered < a.questions.length && (
+            <p>Unanswered questions will be submitted without an answer.</p>
+          )}
+          <div className="actions">
+            <button type="button" onClick={() => setConfirm(false)}>
+              Keep working
+            </button>
+            <button
+              type="button"
+              className="primary"
+              disabled={busy.current || !!conflict || remaining === 0}
+              onClick={() => void save(true)}
+            >
+              Submit test
+            </button>
+          </div>
+        </section>
+      )}
+    </StudentFrame>
+  );
+}
+function Receipt({ initial }: { initial: Attempt }) {
+  const [a, setA] = useState(initial);
+  const [error, setError] = useState("");
+  const [unsent, setUnsent] = useState<Pending | null>(null);
+  useEffect(() => {
+    const key = "exatest-pending-" + initial.id;
+    void get<Pending>(key)
+      .then((p) => {
+        if (p && !sameAnswers(p.answers, initial.answers)) setUnsent(p);
+        else void del(key);
+      })
+      .catch(() =>
+        setError(
+          "Device recovery storage could not be checked. The receipt contains the answers saved by the server.",
+        ),
+      );
+  }, [initial.id]);
+  return (
+    <StudentFrame title={a.title}>
+      <section className="receipt">
+        <div className="receipt-check">
+          <Check size={34} />
+        </div>
+        <h1>Your test is submitted.</h1>
+        <p>
+          Thank you, {a.first_name}. Your teacher has received your saved
+          answers.
+        </p>
+        <dl className="details-list">
+          <div>
+            <dt>Submitted</dt>
+            <dd>{formatDate(a.submitted_at)}</dd>
+          </div>
+          <div>
+            <dt>Receipt</dt>
+            <dd>
+              <code>{a.id}</code>
+            </dd>
+          </div>
+        </dl>
+        {error && <Notice>{error}</Notice>}
+        {unsent && (
+          <Notice>
+            Some changes did not reach the server before submission. Your device
+            copy is retained, but these changes are not part of the submitted
+            test. Tell your teacher.
+            <button
+              type="button"
+              onClick={() =>
+                downloadCSV("unsent-answers.csv", [
+                  ["Question", "Unsent device answer"],
+                  ...initial.questions.map((q) => [
+                    q.prompt,
+                    JSON.stringify(unsent.answers[q.id] ?? ""),
+                  ]),
+                ])
+              }
+            >
+              Save device copy
+            </button>
+          </Notice>
+        )}
+        {a.released ? (
+          <>
+            <h2>
+              {a.score} / {a.total}
+            </h2>
+            <p>
+              {a.grading_complete
+                ? "Final score"
+                : "Provisional score, manual grading is still in progress."}
+            </p>
+            {a.questions.map((q, i) => (
+              <article className="result-question" key={q.id}>
+                <h3>
+                  {i + 1}. {q.prompt}
+                </h3>
+                <p>
+                  {a.grades?.[q.id]?.score ?? "Awaiting grading"} / {q.points}
+                </p>
+                {a.grades?.[q.id]?.feedback && <p>{a.grades[q.id].feedback}</p>}
+                {q.correct && (
+                  <p>
+                    Correct answer:{" "}
+                    {q.correct.map((n) => q.options?.[n]).join("; ")}
+                  </p>
+                )}
+                {q.accepted && <p>Accepted answers: {q.accepted.join(", ")}</p>}
+                {q.answer !== undefined && <p>Correct answer: {q.answer}</p>}
+              </article>
+            ))}
+          </>
+        ) : (
+          <Notice kind="info">
+            Your teacher will release scores and feedback after review.
+          </Notice>
+        )}
+        <div className="actions">
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                setA(await api("/attempts/" + a.id + "/read", {}));
+                setError("");
+              } catch (e) {
+                setError(errorText(e));
+              }
+            }}
+          >
+            Check for results
+          </button>
+          <a className="button primary" href={"/exam-exit/" + a.delivery_id}>
+            Finish & exit
+          </a>
+        </div>
+      </section>
+    </StudentFrame>
+  );
+}
+function ExamExit() {
+  return (
+    <StudentFrame>
+      <section className="receipt">
+        <Check size={34} />
+        <h1>You’re finished.</h1>
+        <p>
+          You can close this window. To view results later, reopen your test
+          link and use your recovery code.
+        </p>
+      </section>
+    </StudentFrame>
+  );
+}
+class ErrorBoundary extends React.Component<
+  { children: ReactNode },
+  { error: boolean }
+> {
+  state = { error: false };
+  static getDerivedStateFromError() {
+    return { error: true };
+  }
+  render() {
+    return this.state.error ? (
+      <main className="narrow">
+        <h1>This page needs to reload</h1>
+        <p>
+          Your acknowledged answers are saved on the server. Pending answers may
+          be recovered on this device.
+        </p>
+        <button type="button" onClick={() => location.reload()}>
+          Reload page
+        </button>
+      </main>
+    ) : (
+      this.props.children
+    );
+  }
+}
+function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState("");
+  const refresh = useCallback(async () => {
+    const r = await api<{ user: User | null }>("/session");
+    setUser(r.user);
+    setReady(true);
+    setError("");
+  }, []);
+  useEffect(() => {
+    refresh().catch((e) => {
+      setError(errorText(e));
+      setReady(true);
+    });
+  }, [refresh]);
+  if (!ready)
+    return (
+      <main className="narrow">
+        <Loading />
+      </main>
+    );
+  if (error)
+    return (
+      <main className="narrow">
+        <h1>Cannot connect to ExaTest</h1>
+        <Notice>{error}</Notice>
+        <button type="button" onClick={() => void refresh()}>
+          Try again
+        </button>
+      </main>
+    );
+  return (
+    <Session.Provider value={{ user, refresh }}>
+      <Routes>
+        <Route
+          path="/login"
+          element={user ? <Navigate to="/" /> : <AuthPage />}
+        />
+        <Route path="/verify" element={<Verify />} />
+        <Route path="/reset" element={<AuthPage />} />
+        <Route path="/join/:id" element={<Join />} />
+        <Route path="/take/:id" element={<StudentEntry />} />
+        <Route path="/results/:id" element={<StudentResults />} />
+        <Route path="/exam-exit/:id" element={<ExamExit />} />
+        <Route path="/*" element={<Shell />} />
+      </Routes>
+    </Session.Provider>
+  );
+}
+const router = createBrowserRouter([{ path: "*", element: <App /> }]);
+detectFlexGap();
+createRoot(document.getElementById("root")!).render(
+  <ErrorBoundary>
+    <RouterProvider router={router} />
+  </ErrorBoundary>,
+);

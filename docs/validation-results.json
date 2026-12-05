@@ -1,0 +1,120 @@
+{
+  "date": "2026-12-05",
+  "backend_tests": {
+    "passed": 67,
+    "database": "PostgreSQL 17 in Docker",
+    "migration_drift": "none",
+    "previous_sqlite_passed": 66
+  },
+  "frontend_tests": {
+    "passed": 22,
+    "production_build": "passed",
+    "typescript": "passed",
+    "syntax_target": "ES2018 and Safari 12"
+  },
+  "production_dependency_audit": {
+    "info": 0,
+    "low": 0,
+    "moderate": 0,
+    "high": 0,
+    "critical": 0,
+    "total": 0
+  },
+  "linux_proxy_load": {
+    "students": 200,
+    "verified_submissions": 200,
+    "acknowledged_saves": 1200,
+    "save_p95_seconds": 0.45480545799364336,
+    "save_mean_seconds": 0.12574067121547464,
+    "errors": [],
+    "passed": true
+  },
+  "limitations": [
+    "Native SEB acceptance on Windows, macOS and the Apple mobile client remains unverified; no official SEB app or non-Mac devices are available here.",
+    "Safari UI automation expired; no Safari or mobile visual pass is claimed.",
+    "Local HTTPS uses a private Caddy CA trusted explicitly by test clients; it does not install a host trust root or establish public-network capacity.",
+    "A previous 200-client Mac-to-Docker host-port startup burst encountered connection resets; the direct Linux proxy and isolated local TLS runs passed.",
+    "Production domain and SMTP setup remain deployment work; the user requested local testing only."
+  ],
+  "load_environment": {
+    "engine": "Docker Desktop Linux",
+    "cpus": 8,
+    "memory_bytes": 4106604544,
+    "transport": "HTTP directly to the Linux Caddy proxy; not public HTTPS"
+  },
+  "http_smoke": {
+    "passed": true,
+    "delivery_id": "96dfc9cd-2ead-4d8c-9f3e-c8595e9b2d65",
+    "attempt_id": "e576b4f3-3b24-489c-94de-05e749e93bd9",
+    "question_types": 7,
+    "frontend_asset": "/assets/index-C2-UH1Kp.js",
+    "grade": 14.0,
+    "total": 14.0
+  },
+  "seb_http_smoke": {
+    "passed": true,
+    "proofs": "synthetic; native app not exercised",
+    "modes": {
+      "config": {
+        "delivery_id": "cf435345-421d-4ac0-9c22-9abbb1c3ac8b",
+        "attempt_id": "8515e698-0e04-42be-a5e1-eb2974d2cad0",
+        "passed": true
+      },
+      "strict": {
+        "delivery_id": "b7cf301c-6684-4c05-b3a0-757bf7daab50",
+        "attempt_id": "3f473318-5358-4765-a045-857800b7087e",
+        "passed": true
+      }
+    }
+  },
+  "seb_source_parity": {
+    "passed": true,
+    "fixture": "backend/exams/fixtures/seb_windows_reference.json",
+    "reference": "Official Windows Json.cs compiled unchanged with .NET 8",
+    "native_app_executed": false
+  },
+  "desktop_ui": {
+    "browser": "Google Chrome on macOS",
+    "passed": [
+      "invalid JSON feedback",
+      "Automatic creation without manual keys",
+      "advanced override label",
+      "redacted effective preview",
+      "saved settings revision increment"
+    ]
+  },
+  "local_recovery_and_tls_drill": {
+    "project": "exatest-drill-f1130281",
+    "source_origin": "http://localhost:8080",
+    "restored_origin": "https://localhost:8443",
+    "service_restart": {
+      "session_preserved": true,
+      "answers_preserved": true,
+      "protected_media_preserved": true
+    },
+    "restore": {
+      "all_model_counts_and_hashes_match": true,
+      "all_media_hashes_match": true,
+      "models_checked": 18,
+      "media_files_checked": 1
+    },
+    "restored_http": {
+      "tls_certificate_verified": true,
+      "secure_cookies": true,
+      "recovery_submission_and_media": true,
+      "anonymous_media_denied": true
+    },
+    "tls_load": {
+      "students": 200,
+      "verified_submissions": 200,
+      "acknowledged_saves": 1200,
+      "save_p95_seconds": 0.41730116700637154,
+      "save_mean_seconds": 0.09598915062512485,
+      "errors": [],
+      "passed": true
+    },
+    "passed": true,
+    "evidence_date": "2026-12-04"
+  },
+  "canonical_checkout": "~/Files/GitHub/ExaTest"
+}

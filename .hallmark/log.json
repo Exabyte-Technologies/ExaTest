@@ -1,0 +1,24 @@
+[
+ {
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "coral",
+  "axes": "light/grotesk-sans/warm",
+  "hero": "none, application",
+  "nav": "teacher top bar",
+  "footer": "support links",
+  "imagery": "working product",
+  "signature": "delivery progress table",
+  "sections": [
+   "tests",
+   "question editor",
+   "rosters",
+   "deliveries",
+   "student exam"
+  ],
+  "prompt": "ExaTest teacher testing platform",
+  "waived": [],
+  "date": "2026-12-03",
+  "mode": "build"
+ }
+]

@@ -1,0 +1,137 @@
+import { newId } from "./compatibility";
+export type QuestionType =
+  | "mcq"
+  | "multiple_select"
+  | "true_false"
+  | "blank"
+  | "short"
+  | "essay"
+  | "numerical";
+export type Question = {
+  id: string;
+  type: QuestionType;
+  prompt: string;
+  points: number;
+  options?: string[];
+  correct?: number[];
+  accepted?: string[];
+  answer?: string;
+  tolerance?: string;
+  case_sensitive?: boolean;
+  rubric?: string;
+  image?: string;
+};
+export type TestRecord = {
+  id: number;
+  title: string;
+  description: string;
+  questions: Question[];
+  archived: boolean;
+  role: string;
+  owner: string;
+  updated_at: string;
+  versions: number;
+  shares?: { teacher__email: string; role: string }[];
+};
+export type Student = {
+  id: string;
+  first_name: string;
+  last_name: string;
+  username: string;
+  active: boolean;
+};
+export type Roster = {
+  id: number;
+  title: string;
+  role: string;
+  owner: string;
+  count: number;
+  students?: Student[];
+  shares?: { teacher__email: string; role: string }[];
+};
+export type InfoField = {
+  id: string;
+  label: string;
+  type: "text" | "number" | "date" | "select";
+  options?: string[];
+};
+export type Delivery = {
+  seb_verification_mode?: "config" | "strict";
+  seb_options?: import("./SebSettings").SebOptions;
+  seb_config_revision?: number;
+  seb_effective_settings?: Record<string, unknown>;
+  seb_locked?: boolean;
+  instructions?: string;
+  id: string;
+  title: string;
+  entry_mode: "account" | "name" | "both";
+  fields: InfoField[];
+  seb_required: boolean;
+  ready: boolean;
+  duration_minutes: number;
+  opens_at: string | null;
+  closes_at: string | null;
+  closed: boolean;
+  released: boolean;
+  show_answers: boolean;
+  question_count: number;
+  version: number;
+  max_attempts: number;
+  roster_id?: number;
+  browser_keys?: string[];
+  attempt_count?: number;
+  submitted_count?: number;
+  config_url?: string;
+  launch_url?: string;
+};
+export type Grade = { score: number | null; feedback: string };
+export type Answer = string | number[];
+export type Attempt = {
+  instructions?: string;
+  id: string;
+  delivery_id: string;
+  title: string;
+  first_name: string;
+  last_name: string;
+  status: string;
+  blocked: boolean;
+  revision: number;
+  started_at: string;
+  deadline: string;
+  last_seen: string;
+  submitted_at: string | null;
+  answers: Record<string, Answer>;
+  flags: string[];
+  questions: Question[];
+  released: boolean;
+  total: number;
+  score?: number;
+  grades?: Record<string, Grade>;
+  grading_complete?: boolean;
+  server_time: string;
+  recovery_code?: string;
+  information?: Record<string, string>;
+  student_id?: string;
+  username?: string;
+};
+export const questionNames: Record<QuestionType, string> = {
+  mcq: "Multiple choice",
+  multiple_select: "Multiple select",
+  true_false: "True or false",
+  blank: "Fill in the blank",
+  short: "Short answer",
+  essay: "Essay",
+  numerical: "Numerical input",
+};
+export const newQuestion = (type: QuestionType = "mcq"): Question => ({
+  id: newId(),
+  type,
+  prompt: "",
+  points: 1,
+  ...(type === "mcq" || type === "multiple_select"
+    ? { options: ["", ""], correct: [] }
+    : {}),
+  ...(type === "true_false" ? { options: ["True", "False"], correct: [] } : {}),
+  ...(type === "blank" ? { accepted: [] } : {}),
+  ...(type === "numerical" ? { answer: "", tolerance: "0" } : {}),
+});

@@ -1,0 +1,1260 @@
+import copy as copy_module
+import csv, hashlib, io, math, re, secrets, uuid
+from datetime import timedelta
+from decimal import Decimal
+from django.conf import settings
+from django.contrib.auth import authenticate, login, logout, password_validation
+from django.contrib.auth.hashers import make_password, check_password
+from django.contrib.auth.tokens import default_token_generator
+from django.core import signing
+from django.core.mail import send_mail
+from django.core.validators import validate_email
+from django.db import transaction
+from django.db.models import Q, Count
+from django.http import HttpResponse, FileResponse
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+from django.views.decorators.csrf import ensure_csrf_cookie
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+from rest_framework.exceptions import ValidationError, PermissionDenied, NotFound
+from .models import (
+    Teacher,
+    Roster,
+    RosterShare,
+    Student,
+    Test,
+    TestShare,
+    TestVersion,
+    Delivery,
+    Attempt,
+    Allowance,
+    Media,
+    AuditEvent,
+)
+from .domain import validate_questions, public_questions, finish, validate_answers
+from . import seb
+from .seb_schema import normalize_options, schema_data
+
+
+def text(value, label, maximum=180):
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > maximum:
+        raise ValidationError(
+            f"{label} is required and must be at most {maximum} characters."
+        )
+    return value.strip()
+
+
+def integer(value, minimum, maximum, label):
+    try:
+        if isinstance(value, bool) or str(int(value)) != str(value):
+            raise ValueError()
+        result = int(value)
+    except (ValueError, TypeError):
+        raise ValidationError(f"{label} must be a whole number.")
+    if result < minimum or result > maximum:
+        raise ValidationError(f"{label} must be between {minimum} and {maximum}.")
+    return result
+
+
+def identifier(value):
+    try:
+        return uuid.UUID(str(value))
+    except (TypeError, ValueError, AttributeError):
+        raise ValidationError("Invalid identifier.")
+
+
+def teacher(request):
+    if not request.user.is_authenticated or not request.user.verified:
+        raise PermissionDenied("Sign in with a verified teacher account.")
+    return request.user
+
+
+def audit(user, action, resource):
+    AuditEvent.objects.create(actor=user, action=action, resource=str(resource))
+
+
+def test_for(user, pk, edit=False, owner=False):
+    obj = get_object_or_404(Test, pk=pk)
+    if obj.owner_id == user.pk:
+        return obj
+    if (
+        owner
+        or not obj.shares.filter(
+            teacher=user, **({"role": "edit"} if edit else {})
+        ).exists()
+    ):
+        raise PermissionDenied("You do not have permission for this test.")
+    return obj
+
+
+def roster_for(user, pk, manage=False, owner=False):
+    obj = get_object_or_404(Roster, pk=pk)
+    if obj.owner_id != user.pk and (
+        owner
+        or not obj.shares.filter(
+            teacher=user, **({"role": "manage"} if manage else {})
+        ).exists()
+    ):
+        raise PermissionDenied("You do not have permission for this roster.")
+    return obj
+
+
+def role(obj, user):
+    return "owner" if obj.owner_id == user.pk else obj.shares.get(teacher=user).role
+
+
+def test_data(obj, user):
+    return {
+        "id": obj.pk,
+        "title": obj.title,
+        "description": obj.description,
+        "questions": obj.questions,
+        "archived": obj.archived,
+        "role": role(obj, user),
+        "owner": obj.owner.email,
+        "updated_at": obj.updated_at,
+        "versions": obj.versions.count(),
+    }
+
+
+def roster_data(obj, user, full=False):
+    result = {
+        "id": obj.pk,
+        "title": obj.title,
+        "role": role(obj, user),
+        "owner": obj.owner.email,
+        "count": obj.students.count(),
+    }
+    if full:
+        result["students"] = [
+            {
+                "id": s.pk,
+                "username": s.username,
+                "first_name": s.first_name,
+                "last_name": s.last_name,
+                "active": s.active,
+            }
+            for s in obj.students.order_by("last_name", "first_name")
+        ]
+        result["shares"] = list(obj.shares.values("teacher__email", "role"))
+    return result
+
+
+def delivery_data(obj, private=False):
+    result = {
+        "id": obj.pk,
+        "title": obj.title,
+        "entry_mode": obj.entry_mode,
+        "fields": obj.fields,
+        "seb_required": obj.seb_required,
+        "duration_minutes": obj.duration_minutes,
+        "opens_at": obj.opens_at,
+        "closes_at": obj.closes_at,
+        "closed": obj.closed,
+        "released": obj.released,
+        "show_answers": obj.show_answers,
+        "question_count": len(obj.version.payload["questions"]),
+        "max_attempts": obj.max_attempts,
+        "ready": seb.is_ready(obj),
+        "seb_verification_mode": obj.seb_verification_mode,
+        "version": obj.version.number,
+        "instructions": obj.version.payload.get("description", ""),
+    }
+    if private:
+        result.update(
+            {
+                "test_id": obj.version.test_id,
+                "roster_id": obj.roster_id,
+                "browser_keys": obj.browser_keys,
+                "seb_options": obj.seb_options,
+                "seb_config_revision": obj.seb_config_revision,
+                "seb_effective_settings": seb.effective_preview(obj),
+                "seb_locked": obj.attempts.exists(),
+                "attempt_count": obj.attempts.count(),
+                "submitted_count": obj.attempts.filter(status="submitted").count(),
+                "launch_url": f"{settings.PUBLIC_ORIGIN}/join/{obj.pk}",
+                "config_url": f"/api/v1/deliveries/{obj.pk}/config?token={seb.launch_token(obj)}",
+            }
+        )
+    return result
+
+
+def attempt_data(obj, private=False):
+    questions = obj.delivery.version.payload["questions"]
+    result = {
+        "id": obj.pk,
+        "delivery_id": obj.delivery_id,
+        "title": obj.delivery.title,
+        "first_name": obj.first_name,
+        "last_name": obj.last_name,
+        "status": obj.status,
+        "blocked": obj.blocked,
+        "revision": obj.revision,
+        "started_at": obj.started_at,
+        "deadline": obj.deadline,
+        "last_seen": obj.last_seen,
+        "submitted_at": obj.submitted_at,
+        "answers": obj.answers,
+        "flags": obj.flags,
+        "questions": public_questions(questions),
+        "released": obj.delivery.released,
+        "server_time": timezone.now(),
+        "instructions": obj.delivery.version.payload.get("description", ""),
+        "total": sum(q["points"] for q in questions),
+    }
+    if private or obj.delivery.released:
+        result["grades"] = obj.grades
+        result["score"] = sum(g["score"] or 0 for g in obj.grades.values())
+        result["grading_complete"] = bool(obj.grades) and all(
+            g["score"] is not None for g in obj.grades.values()
+        )
+        if private:
+            result["questions"] = questions
+        elif obj.delivery.show_answers:
+            result["questions"] = [
+                {k: v for k, v in q.items() if k != "rubric"} for q in questions
+            ]
+    if private:
+        result.update(
+            {
+                "information": obj.information,
+                "student_id": obj.student_id,
+                "username": obj.student.username if obj.student else "Name entry",
+            }
+        )
+    return result
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+@ensure_csrf_cookie
+def session(request):
+    user = request.user
+    return Response(
+        {
+            "user": (
+                {
+                    "id": user.pk,
+                    "name": user.first_name or user.email.split("@")[0],
+                    "email": user.email,
+                    "verified": user.verified,
+                }
+                if user.is_authenticated
+                else None
+            )
+        }
+    )
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def auth(request, action):
+    data = request.data
+    if action == "logout":
+        logout(request)
+        return Response({"ok": True})
+    if action == "verify":
+        try:
+            payload = signing.loads(
+                data.get("token", ""), salt="verify-email", max_age=86400
+            )
+            user = Teacher.objects.get(pk=payload["id"], email=payload["email"])
+        except (signing.BadSignature, Teacher.DoesNotExist, KeyError, TypeError):
+            raise ValidationError(
+                "This verification link is invalid or expired. Request a new one."
+            )
+        user.verified = True
+        user.save(update_fields=["verified"])
+        return Response({"ok": True})
+    if action == "reset-confirm":
+        user = get_object_or_404(
+            Teacher, pk=integer(data.get("user"), 1, 2147483647, "User")
+        )
+        if not default_token_generator.check_token(user, data.get("token", "")):
+            raise ValidationError("The password reset link is invalid or expired.")
+        password_validation.validate_password(data.get("password", ""), user)
+        user.set_password(data["password"])
+        user.save()
+        return Response({"ok": True})
+    email = text(data.get("email"), "Email", 254).lower()
+    validate_email(email)
+    if action == "login":
+        user = authenticate(request, username=email, password=data.get("password", ""))
+        if not user or not user.verified:
+            raise ValidationError(
+                "Sign-in failed. Check your details and verify your email."
+            )
+        login(request, user)
+        return Response({"ok": True})
+    if action not in ("register", "resend", "reset"):
+        raise NotFound()
+    user = Teacher.objects.filter(email=email).first()
+    if action == "register" and not user:
+        password_validation.validate_password(data.get("password", ""))
+        user = Teacher.objects.create_user(
+            username=email,
+            email=email,
+            password=data["password"],
+            first_name=text(data.get("name"), "Name", 100),
+        )
+    if user and action in ("register", "resend") and not user.verified:
+        token = signing.dumps({"id": user.pk, "email": user.email}, salt="verify-email")
+        send_mail(
+            "Verify your ExaTest email",
+            f"Verify your account: {settings.PUBLIC_ORIGIN}/verify?token={token}\nThis link expires in 24 hours.",
+            settings.DEFAULT_FROM_EMAIL,
+            [email],
+        )
+    if user and action == "reset":
+        token = default_token_generator.make_token(user)
+        send_mail(
+            "Reset your ExaTest password",
+            f"Reset your password: {settings.PUBLIC_ORIGIN}/reset?user={user.pk}&token={token}",
+            settings.DEFAULT_FROM_EMAIL,
+            [email],
+        )
+    return Response(
+        {
+            "ok": True,
+            "message": "If the address is eligible, an email has been sent. Check your inbox.",
+        }
+    )
+
+
+def validate_media_references(questions, test_id=None):
+    for question in questions:
+        if question.get("image"):
+            media_id = identifier(question["image"].rsplit("/", 1)[-1])
+            if (
+                test_id is None
+                or not Media.objects.filter(pk=media_id, test_id=test_id).exists()
+            ):
+                raise ValidationError(
+                    "Use images uploaded to this test. Copying a shared test also copies its images."
+                )
+
+
+@api_view(["GET", "POST"])
+def tests(request):
+    user = teacher(request)
+    if request.method == "GET":
+        objects = (
+            Test.objects.filter(Q(owner=user) | Q(shares__teacher=user))
+            .distinct()
+            .order_by("-updated_at")
+        )
+        return Response([test_data(t, user) for t in objects])
+    title = text(request.data.get("title"), "Test title")
+    questions = validate_questions(request.data.get("questions", []))
+    validate_media_references(questions)
+    obj = Test.objects.create(
+        owner=user,
+        title=title,
+        description=request.data.get("description", ""),
+        questions=questions,
+    )
+    audit(user, "test.create", obj.pk)
+    return Response(test_data(obj, user), status=201)
+
+
+@api_view(["GET", "PATCH", "POST"])
+def test_detail(request, pk):
+    user = teacher(request)
+    obj = test_for(user, pk, edit=request.method == "PATCH")
+    if request.method == "GET":
+        result = test_data(obj, user)
+        result["shares"] = list(obj.shares.values("teacher__email", "role"))
+        return Response(result)
+    if request.method == "POST":
+        from django.core.files.base import ContentFile
+
+        with transaction.atomic():
+            copied = Test.objects.create(
+                owner=user,
+                title=f"{obj.title[:170]} (copy)",
+                description=obj.description,
+                questions=[],
+            )
+            questions = copy_module.deepcopy(obj.questions)
+            mapping = {}
+            for question in questions:
+                url = question.get("image")
+                if url:
+                    if url not in mapping:
+                        source = get_object_or_404(
+                            Media, pk=identifier(url.rsplit("/", 1)[-1]), test=obj
+                        )
+                        clone = Media.objects.create(test=copied)
+                        with source.file.open("rb") as stream:
+                            clone.file.save(
+                                f"{clone.pk}.jpg", ContentFile(stream.read())
+                            )
+                        mapping[url] = f"/api/v1/media/{clone.pk}"
+                    question["image"] = mapping[url]
+            copied.questions = questions
+            copied.save(update_fields=["questions"])
+            audit(user, "test.copy", obj.pk)
+        return Response(test_data(copied, user), status=201)
+    with transaction.atomic():
+        obj = Test.objects.select_for_update().get(pk=obj.pk)
+        if request.data.get("updated_at") and request.data[
+            "updated_at"
+        ] != obj.updated_at.isoformat().replace("+00:00", "Z"):
+            return Response(
+                {"detail": "Another teacher edited this test. Reload before saving."},
+                status=409,
+            )
+        obj.title = text(request.data.get("title", obj.title), "Test title")
+        obj.description = str(request.data.get("description", obj.description))[:10000]
+        if "questions" in request.data:
+            obj.questions = validate_questions(request.data["questions"])
+            validate_media_references(obj.questions, obj.pk)
+        if "archived" in request.data:
+            if obj.owner_id != user.pk:
+                raise PermissionDenied("Only the owner can archive this test.")
+            obj.archived = bool(request.data["archived"])
+        obj.save()
+        audit(user, "test.update", obj.pk)
+    return Response(test_data(obj, user))
+
+
+@api_view(["POST", "DELETE"])
+def share(request, kind, pk):
+    user = teacher(request)
+    if kind not in ("tests", "rosters"):
+        raise NotFound()
+    obj = (
+        test_for(user, pk, owner=True)
+        if kind == "tests"
+        else roster_for(user, pk, owner=True)
+    )
+    target = Teacher.objects.filter(
+        email=str(request.data.get("email", "")).strip().lower(), verified=True
+    ).first()
+    if not target or target.pk == user.pk:
+        raise ValidationError("Enter another registered, verified teacher’s email.")
+    model = TestShare if kind == "tests" else RosterShare
+    lookup = {"test" if kind == "tests" else "roster": obj, "teacher": target}
+    if request.method == "DELETE":
+        model.objects.filter(**lookup).delete()
+    else:
+        allowed = ("view", "edit") if kind == "tests" else ("view", "manage")
+        selected = request.data.get("role", "view")
+        if selected not in allowed:
+            raise ValidationError("Invalid sharing role.")
+        model.objects.update_or_create(**lookup, defaults={"role": selected})
+    audit(user, f"{kind}.share.{request.method.lower()}", obj.pk)
+    return Response({"ok": True})
+
+
+@api_view(["GET", "POST"])
+def rosters(request):
+    user = teacher(request)
+    if request.method == "POST":
+        obj = Roster.objects.create(
+            owner=user, title=text(request.data.get("title"), "Roster title")
+        )
+        return Response(roster_data(obj, user, True), status=201)
+    return Response(
+        [
+            roster_data(obj, user)
+            for obj in Roster.objects.filter(Q(owner=user) | Q(shares__teacher=user))
+            .distinct()
+            .order_by("-created_at")
+        ]
+    )
+
+
+@api_view(["GET", "POST"])
+def roster_detail(request, pk):
+    user = teacher(request)
+    obj = roster_for(user, pk, manage=request.method == "POST")
+    if request.method == "GET":
+        return Response(roster_data(obj, user, True))
+    if request.data.get("student_id"):
+        sid = identifier(request.data["student_id"])
+        # Attaching existing accounts requires access through an already shared roster.
+        student = get_object_or_404(
+            Student.objects.filter(
+                Q(rosters__owner=user) | Q(rosters__shares__teacher=user)
+            ).distinct(),
+            pk=sid,
+        )
+        obj.students.add(student)
+        return Response(roster_data(obj, user, True))
+    rows = request.data.get("students", [])
+    if (
+        not isinstance(rows, list)
+        or not 1 <= len(rows) <= 200
+        or not all(isinstance(row, dict) for row in rows)
+    ):
+        raise ValidationError("Provide between 1 and 200 students.")
+    credentials = []
+    with transaction.atomic():
+        for row in rows:
+            first = text(row.get("first_name"), "First name", 100)
+            last = text(row.get("last_name"), "Last name", 100)
+            username = (
+                re.sub(r"[^a-z0-9]", "", (first[:1] + last).lower())[:25] or "student"
+            )
+            username += "-" + secrets.token_hex(4)
+            password = secrets.token_urlsafe(10)
+            student = Student.objects.create(
+                username=username,
+                password=make_password(password),
+                first_name=first,
+                last_name=last,
+            )
+            obj.students.add(student)
+            credentials.append(
+                {
+                    "id": str(student.pk),
+                    "first_name": first,
+                    "last_name": last,
+                    "username": username,
+                    "password": password,
+                }
+            )
+        audit(user, "student.generate", obj.pk)
+    response = Response({"credentials": credentials}, status=201)
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+@api_view(["POST"])
+def student_reset(request, pk, student_id):
+    user = teacher(request)
+    roster = roster_for(user, pk, manage=True)
+    student = get_object_or_404(roster.students, pk=student_id)
+    password = secrets.token_urlsafe(10)
+    student.password = make_password(password)
+    student.save(update_fields=["password"])
+    audit(user, "student.reset_password", student.pk)
+    response = Response({"username": student.username, "password": password})
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+def delivery_fields(data):
+    if not isinstance(data, list) or len(data) > 20:
+        raise ValidationError("Add at most 20 optional information fields.")
+    seen = set()
+    for field in data:
+        if not isinstance(field, dict):
+            raise ValidationError("Invalid information field.")
+        field["id"] = str(identifier(field.get("id", uuid.uuid4())))
+        if field["id"] in seen:
+            raise ValidationError("Field identifiers must be unique.")
+        seen.add(field["id"])
+        field["label"] = text(field.get("label"), "Field label", 100)
+        if field.get("type") not in ("text", "number", "date", "select"):
+            raise ValidationError("Unsupported information field type.")
+        field["required"] = False
+        if field["type"] == "select" and (
+            not isinstance(field.get("options"), list)
+            or not 1 <= len(field["options"]) <= 50
+            or not all(isinstance(s, str) and s.strip() for s in field["options"])
+        ):
+            raise ValidationError("Dropdown fields need text options.")
+    return data
+
+
+@api_view(["GET"])
+def seb_settings_schema(request):
+    teacher(request)
+    return Response(schema_data())
+
+
+def verification_mode(value):
+    if value not in ("config", "strict"):
+        raise ValidationError("Choose Automatic or Strict SEB verification.")
+    return value
+
+
+@api_view(["GET", "POST"])
+def deliveries(request):
+    user = teacher(request)
+    if request.method == "GET":
+        return Response(
+            [
+                delivery_data(d, True)
+                for d in Delivery.objects.filter(owner=user)
+                .select_related("version")
+                .order_by("-created_at")
+            ]
+        )
+    data = request.data
+    if "seb_required" in data and type(data["seb_required"]) is not bool:
+        raise ValidationError("seb_required must be a boolean.")
+    seb_options = normalize_options(data.get("seb_options", {}))
+    seb_mode = verification_mode(data.get("seb_verification_mode", "config"))
+    obj = test_for(
+        user, integer(data.get("test_id"), 1, 2147483647, "Test"), owner=True
+    )
+    if obj.archived:
+        raise ValidationError("Restore the test before creating a delivery.")
+    validate_questions(obj.questions, publish=True)
+    mode = data.get("entry_mode", "both")
+    if mode not in ("account", "name", "both"):
+        raise ValidationError("Choose a valid entry mode.")
+    roster = roster_for(user, data["roster_id"]) if data.get("roster_id") else None
+    if mode != "name" and not roster:
+        raise ValidationError("Assign a roster for student account entry.")
+    dates = {}
+    for field in ("opens_at", "closes_at"):
+        value = data.get(field)
+        dates[field] = (
+            parse_datetime(value) if isinstance(value, str) and value else None
+        )
+        if value and (not dates[field] or timezone.is_naive(dates[field])):
+            raise ValidationError("Schedules must include a timezone.")
+    if (
+        dates["opens_at"]
+        and dates["closes_at"]
+        and dates["closes_at"] <= dates["opens_at"]
+    ):
+        raise ValidationError("Closing time must follow opening time.")
+    with transaction.atomic():
+        obj = Test.objects.select_for_update().get(pk=obj.pk)
+        validate_questions(obj.questions, publish=True)
+        version = TestVersion.objects.create(
+            test=obj,
+            number=obj.versions.count() + 1,
+            payload={
+                "title": obj.title,
+                "description": obj.description,
+                "questions": obj.questions,
+            },
+        )
+        d = Delivery.objects.create(
+            owner=user,
+            version=version,
+            title=text(data.get("title", obj.title), "Delivery title"),
+            roster=roster,
+            entry_mode=mode,
+            fields=delivery_fields(data.get("fields", [])),
+            seb_required=bool(data.get("seb_required", True)),
+            seb_options=seb_options,
+            seb_verification_mode=seb_mode,
+            duration_minutes=integer(
+                data.get("duration_minutes", 45), 1, 1440, "Duration"
+            ),
+            max_attempts=integer(data.get("max_attempts", 1), 1, 100, "Attempt limit"),
+            **dates,
+        )
+        d.seb_settings, quit_password = seb.make_settings(d, seb_options)
+        d.config_key = seb.config_key(d.seb_settings)
+        d.save()
+        audit(user, "delivery.create", d.pk)
+    result = delivery_data(d, True)
+    result["quit_password"] = quit_password
+    return Response(result, status=201)
+
+
+@api_view(["GET", "PATCH"])
+@permission_classes([AllowAny])
+def delivery_detail(request, code):
+    d = get_object_or_404(Delivery.objects.select_related("version"), pk=code)
+    private = request.user.is_authenticated and request.user.pk == d.owner_id
+    if request.method == "GET":
+        return Response(delivery_data(d, private))
+    user = teacher(request)
+    if not private:
+        raise PermissionDenied()
+    data = request.data
+    config_fields = {
+        "seb_options",
+        "seb_verification_mode",
+        "browser_keys",
+        "reset_quit_password",
+    }
+    password = None
+    with transaction.atomic():
+        d = (
+            Delivery.objects.select_for_update(of=("self",))
+            .select_related("version")
+            .get(pk=code)
+        )
+        editing_config = bool(config_fields.intersection(data))
+        if editing_config:
+            if d.attempts.exists():
+                raise ValidationError(
+                    "SEB settings are locked after the first attempt starts. Create a new delivery to change them."
+                )
+            if (
+                type(data.get("seb_config_revision")) is not int
+                or data["seb_config_revision"] != d.seb_config_revision
+            ):
+                return Response(
+                    {
+                        "detail": "SEB settings changed or the configuration revision is missing. Reload before saving.",
+                        "seb_config_revision": d.seb_config_revision,
+                    },
+                    status=409,
+                )
+            if (
+                "reset_quit_password" in data
+                and type(data["reset_quit_password"]) is not bool
+            ):
+                raise ValidationError("reset_quit_password must be a boolean.")
+            options = normalize_options(data.get("seb_options", d.seb_options))
+            mode = verification_mode(
+                data.get("seb_verification_mode", d.seb_verification_mode)
+            )
+            regenerate = (
+                options != normalize_options(d.seb_options)
+                or mode != d.seb_verification_mode
+                or bool(data.get("reset_quit_password"))
+            )
+            if regenerate and data.get("browser_keys"):
+                raise ValidationError(
+                    "Save the settings first, then register Browser Exam Keys for the new configuration."
+                )
+            d.seb_verification_mode = mode
+            if regenerate:
+                password = seb.regenerate(
+                    d, options, bool(data.get("reset_quit_password"))
+                )
+            if "browser_keys" in data:
+                keys = data["browser_keys"]
+                if (
+                    not isinstance(keys, list)
+                    or len(keys) > 30
+                    or not all(
+                        isinstance(key, str) and re.fullmatch(r"[0-9a-fA-F]{64}", key)
+                        for key in keys
+                    )
+                ):
+                    raise ValidationError(
+                        "Enter 64-character hexadecimal Browser Exam Keys."
+                    )
+                if keys and mode != "strict":
+                    raise ValidationError(
+                        "Browser Exam Keys are only used in Strict verification."
+                    )
+                approved = list(dict.fromkeys(key.lower() for key in keys))
+                if not regenerate and approved != d.browser_keys:
+                    d.seb_config_revision += 1
+                d.browser_keys = approved
+        for field in ("closed", "released", "show_answers"):
+            if field in data:
+                if type(data[field]) is not bool:
+                    raise ValidationError(f"{field} must be a boolean.")
+                setattr(d, field, data[field])
+        d.save()
+        audit(
+            user, "delivery.seb_update" if editing_config else "delivery.update", d.pk
+        )
+    result = delivery_data(d, True)
+    if password:
+        result["quit_password"] = password
+    return Response(result)
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def config(request, code):
+    d = get_object_or_404(Delivery, pk=code)
+    try:
+        valid = signing.loads(
+            request.query_params.get("token", ""), salt="seb-launch", max_age=600
+        ) == {"delivery_id": str(d.pk), "revision": d.seb_config_revision}
+    except signing.BadSignature:
+        valid = False
+    owner = request.user.is_authenticated and request.user.pk == d.owner_id
+    if not valid and not owner:
+        raise PermissionDenied("Launch link expired. Reopen the test link.")
+    if not owner and (
+        d.closed
+        or d.opens_at
+        and timezone.now() < d.opens_at
+        or d.closes_at
+        and timezone.now() >= d.closes_at
+    ):
+        raise PermissionDenied("This delivery is not open.")
+    response = HttpResponse(seb.config_bytes(d), content_type="application/seb")
+    response["Content-Disposition"] = 'attachment; filename="ExaTest.seb"'
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def launch(request, code):
+    d = get_object_or_404(Delivery, pk=code)
+    if (
+        d.closed
+        or d.opens_at
+        and timezone.now() < d.opens_at
+        or d.closes_at
+        and timezone.now() >= d.closes_at
+    ):
+        raise PermissionDenied("This delivery is not open.")
+    if not seb.is_ready(d):
+        raise PermissionDenied(
+            "The teacher has not finished SEB setup for this delivery. Automatic mode needs a valid configuration; Strict mode also needs approved Browser Exam Keys."
+        )
+    path = f"/api/v1/deliveries/{d.pk}/config?token={seb.launch_token(d)}"
+    return Response(
+        {
+            "config_url": settings.PUBLIC_ORIGIN + path,
+            "seb_url": ("sebs://" if settings.PUBLIC_ORIGIN.startswith("https://") else "seb://")
+            + settings.PUBLIC_ORIGIN.split("://", 1)[1] + path,
+        }
+    )
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def verify_seb(request, code):
+    d = get_object_or_404(Delivery, pk=code)
+    seb.verify(request, d)
+    return Response({"ok": True})
+
+
+def check_window(d):
+    now = timezone.now()
+    if (
+        d.closed
+        or d.opens_at
+        and now < d.opens_at
+        or d.closes_at
+        and now >= d.closes_at
+    ):
+        raise PermissionDenied("This delivery is not open.")
+
+
+def bind_session(request, attempt):
+    if not request.session.session_key:
+        request.session.create()
+    attempt.session_key = request.session.session_key
+    attempt.save(update_fields=["session_key"])
+    mapping = request.session.get("exam_attempts", {})
+    mapping[str(attempt.pk)] = True
+    request.session["exam_attempts"] = mapping
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def enter(request, code):
+    # Serialize starts per delivery, protecting attempt limits and snapshot identity.
+    with transaction.atomic():
+        d = get_object_or_404(
+            Delivery.objects.select_for_update(of=("self",)).select_related(
+                "version", "roster"
+            ),
+            pk=code,
+        )
+        check_window(d)
+        seb.verify(request, d)
+        mode = request.data.get("mode")
+        if mode not in ("account", "name") or d.entry_mode not in ("both", mode):
+            raise PermissionDenied("This entry method is not enabled.")
+        student = None
+        if mode == "account":
+            student = Student.objects.filter(
+                username=str(request.data.get("username", "")).lower(), active=True
+            ).first()
+            if (
+                not student
+                or not d.roster
+                or not d.roster.students.filter(pk=student.pk).exists()
+                or not check_password(
+                    request.data.get("password", ""), student.password
+                )
+            ):
+                raise ValidationError(
+                    "Invalid credentials or this account is not assigned to this delivery."
+                )
+            first, last = student.first_name, student.last_name
+            previous = d.attempts.filter(student=student)
+            allowance = Allowance.objects.filter(delivery=d, student=student).first()
+            limit = allowance.max_attempts if allowance else d.max_attempts
+            extra = allowance.extra_minutes if allowance else 0
+        else:
+            first, last = text(request.data.get("first_name"), "First name", 100), text(
+                request.data.get("last_name"), "Last name", 100
+            )
+            if not request.session.session_key:
+                request.session.create()
+            previous = d.attempts.filter(
+                student=None, session_key=request.session.session_key
+            )
+            limit, extra = d.max_attempts, 0
+        running = previous.filter(status="running").first()
+        if running and timezone.now() >= running.deadline:
+            finish(running)
+            running = None
+        if running:
+            if running.blocked:
+                raise PermissionDenied(
+                    "This attempt is blocked. Ask your teacher to unlock it."
+                )
+            bind_session(request, running)
+            return Response(attempt_data(running))
+        if previous.count() >= limit:
+            raise PermissionDenied(
+                "Attempt limit reached. Ask your teacher for a retake."
+            )
+        info = request.data.get("information", {})
+        if not isinstance(info, dict):
+            raise ValidationError("Invalid information fields.")
+        information = {}
+        for field in d.fields:
+            value = info.get(field["id"], "")
+            if value in ("", None):
+                continue
+            if not isinstance(value, str) or len(value) > 1000:
+                raise ValidationError(
+                    "Information fields must be text of at most 1,000 characters."
+                )
+            if field["type"] == "select" and value not in field["options"]:
+                raise ValidationError("Choose a listed dropdown option.")
+            if field["type"] == "number":
+                try:
+                    if not Decimal(value).is_finite():
+                        raise ValueError()
+                except Exception:
+                    raise ValidationError("Enter a valid number.")
+            if field["type"] == "date":
+                from datetime import date
+
+                try:
+                    date.fromisoformat(value)
+                except ValueError:
+                    raise ValidationError("Enter a valid date.")
+            information[field["id"]] = value
+        token = secrets.token_urlsafe(24)
+        deadline = timezone.now() + timedelta(minutes=d.duration_minutes + extra)
+        # An explicit accommodation may extend past the ordinary closing time.
+        if d.closes_at:
+            deadline = min(deadline, d.closes_at + timedelta(minutes=extra))
+        attempt = Attempt.objects.create(
+            delivery=d,
+            student=student,
+            first_name=first,
+            last_name=last,
+            information=information,
+            recovery_hash=hashlib.sha256(token.encode()).hexdigest(),
+            deadline=deadline,
+            session_key="",
+        )
+        bind_session(request, attempt)
+        result = attempt_data(attempt)
+        result["recovery_code"] = f"{attempt.pk}.{token}"
+        return Response(result, status=201)
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def recover(request, code):
+    d = get_object_or_404(Delivery, pk=code)
+    parts = str(request.data.get("recovery_code", "")).split(".", 1)
+    if len(parts) != 2:
+        raise ValidationError("Enter the full recovery code.")
+    with transaction.atomic():
+        a = get_object_or_404(
+            Attempt.objects.select_for_update(), pk=identifier(parts[0]), delivery=d
+        )
+        if not secrets.compare_digest(
+            hashlib.sha256(parts[1].encode()).hexdigest(), a.recovery_hash
+        ):
+            raise PermissionDenied("Invalid recovery code.")
+        if a.status == "running":
+            seb.verify(request, d)
+        if a.blocked and a.status == "running":
+            raise PermissionDenied(
+                "This attempt is blocked. Ask your teacher to unlock it."
+            )
+        if a.status == "running" and timezone.now() >= a.deadline:
+            finish(a)
+        bind_session(request, a)
+    return Response(attempt_data(a))
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def attempt_action(request, pk, action):
+    with transaction.atomic():
+        a = get_object_or_404(
+            Attempt.objects.select_for_update(of=("self",)).select_related(
+                "delivery__version"
+            ),
+            pk=pk,
+        )
+        if (
+            not request.session.get("exam_attempts", {}).get(str(a.pk))
+            or a.session_key != request.session.session_key
+        ):
+            raise PermissionDenied("Sign in again or recover this attempt.")
+        if a.status == "running" and timezone.now() >= a.deadline:
+            finish(a)
+        if a.status == "running":
+            if a.blocked:
+                raise PermissionDenied(
+                    "This attempt is blocked. Ask your teacher to unlock it."
+                )
+            try:
+                seb.verify(request, a.delivery)
+            except PermissionDenied as error:
+                a.blocked = True
+                a.save(update_fields=["blocked"])
+                # Return rather than raising so the transaction commits the block.
+                return Response(
+                    {"detail": str(error.detail), "blocked": True}, status=403
+                )
+        if action == "read":
+            return Response(attempt_data(a))
+        if action not in ("save", "submit"):
+            raise NotFound()
+        if a.status != "running":
+            return Response(attempt_data(a), status=200 if action == "submit" else 409)
+        if request.data.get("revision") != a.revision:
+            return Response(
+                {
+                    "detail": "A newer answer save exists. Reload this attempt.",
+                    "revision": a.revision,
+                },
+                status=409,
+            )
+        a.answers = validate_answers(
+            request.data.get("answers", a.answers),
+            a.delivery.version.payload["questions"],
+        )
+        flags = request.data.get("flags", a.flags)
+        valid_ids = {q["id"] for q in a.delivery.version.payload["questions"]}
+        if not isinstance(flags, list) or not all(
+            isinstance(x, str) and x in valid_ids for x in flags
+        ):
+            raise ValidationError("Invalid review flags.")
+        a.flags = list(dict.fromkeys(flags))
+        a.revision += 1
+        a.save()
+        if action == "submit":
+            finish(a)
+        return Response(attempt_data(a))
+
+
+@api_view(["GET", "POST"])
+def monitor(request, code):
+    user = teacher(request)
+    d = get_object_or_404(
+        Delivery.objects.select_related("version"), pk=code, owner=user
+    )
+    if request.method == "GET":
+        return Response(
+            {
+                "delivery": delivery_data(d, True),
+                "attempts": [
+                    attempt_data(a, True)
+                    for a in d.attempts.select_related("student").order_by(
+                        "last_name", "started_at"
+                    )
+                ],
+            }
+        )
+    sid = identifier(request.data.get("student_id"))
+    student = get_object_or_404(Student, pk=sid)
+    if not d.roster or not d.roster.students.filter(pk=student.pk).exists():
+        raise ValidationError("Student must belong to the assigned roster.")
+    Allowance.objects.update_or_create(
+        delivery=d,
+        student=student,
+        defaults={
+            "max_attempts": integer(
+                request.data.get("max_attempts", d.max_attempts), 1, 100, "Attempts"
+            ),
+            "extra_minutes": integer(
+                request.data.get("extra_minutes", 0), 0, 1440, "Extra time"
+            ),
+        },
+    )
+    audit(user, "delivery.accommodation", d.pk)
+    return Response({"ok": True})
+
+
+@api_view(["PATCH"])
+def manage_attempt(request, pk):
+    user = teacher(request)
+    with transaction.atomic():
+        a = get_object_or_404(
+            Attempt.objects.select_for_update(of=("self",)).select_related(
+                "delivery__version"
+            ),
+            pk=pk,
+            delivery__owner=user,
+        )
+        if request.data.get("unblock"):
+            a.blocked = False
+        if "extra_minutes" in request.data:
+            if a.status != "running":
+                raise ValidationError("Only running attempts can receive extra time.")
+            a.deadline += timedelta(
+                minutes=integer(request.data["extra_minutes"], 1, 1440, "Extra minutes")
+            )
+        if "grades" in request.data:
+            if a.status != "submitted":
+                raise ValidationError("Only submitted attempts can be graded.")
+            data = request.data["grades"]
+            if not isinstance(data, dict):
+                raise ValidationError("Invalid grades.")
+            questions = {q["id"]: q for q in a.delivery.version.payload["questions"]}
+            for key, value in data.items():
+                if key not in questions or not isinstance(value, dict):
+                    raise ValidationError("Unknown question grade.")
+                score = value.get("score")
+                if score is not None and (
+                    isinstance(score, bool)
+                    or not isinstance(score, (int, float))
+                    or not math.isfinite(score)
+                    or score < 0
+                    or score > questions[key]["points"]
+                ):
+                    raise ValidationError("Marks must be within the question’s points.")
+                a.grades[key] = {
+                    "score": score,
+                    "feedback": str(value.get("feedback", ""))[:10000],
+                }
+        a.save()
+        audit(user, "attempt.manage", a.pk)
+    return Response(attempt_data(a, True))
+
+
+def csv_safe(value):
+    value = str(value)
+    return "'" + value if value.startswith(("=", "+", "-", "@", "\t", "\r")) else value
+
+
+@api_view(["GET"])
+def export(request, code):
+    d = get_object_or_404(Delivery, pk=code, owner=teacher(request))
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(
+        [
+            "Attempt",
+            "First name",
+            "Last name",
+            "Username",
+            "Status",
+            "Score",
+            "Total",
+            "Grading complete",
+            "Submitted at",
+        ]
+    )
+    for a in d.attempts.select_related("student", "delivery__version"):
+        row = attempt_data(a, True)
+        writer.writerow(
+            [
+                csv_safe(value)
+                for value in [
+                    a.pk,
+                    a.first_name,
+                    a.last_name,
+                    a.student.username if a.student else "",
+                    a.status,
+                    row["score"],
+                    row["total"],
+                    row["grading_complete"],
+                    a.submitted_at or "",
+                ]
+            ]
+        )
+    audit(request.user, "results.export", d.pk)
+    response = HttpResponse(output.getvalue(), content_type="text/csv")
+    response["Content-Disposition"] = 'attachment; filename="exatest-results.csv"'
+    return response
+
+
+@api_view(["POST"])
+def upload(request, pk):
+    user = teacher(request)
+    obj = test_for(user, pk, edit=True)
+    file = request.FILES.get("file")
+    if not file or file.size > 10 * 1024 * 1024:
+        raise ValidationError("Choose an image smaller than 10 MB.")
+    from PIL import Image, UnidentifiedImageError
+    from django.core.files.base import ContentFile
+
+    try:
+        image = Image.open(file)
+        if (
+            image.format not in ("PNG", "JPEG", "WEBP")
+            or image.width * image.height > 25000000
+        ):
+            raise ValueError()
+        image.load()
+        image = image.convert("RGB")
+        stream = io.BytesIO()
+        image.save(stream, format="JPEG", quality=88)
+    except (UnidentifiedImageError, ValueError, OSError, Image.DecompressionBombError):
+        raise ValidationError("Use a PNG, JPEG or WebP image of at most 25 megapixels.")
+    media = Media.objects.create(test=obj)
+    media.file.save(f"{media.pk}.jpg", ContentFile(stream.getvalue()))
+    return Response({"url": f"/api/v1/media/{media.pk}"}, status=201)
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def media(request, pk):
+    obj = get_object_or_404(Media, pk=pk)
+    allowed = False
+    if request.user.is_authenticated:
+        allowed = (
+            obj.test.owner_id == request.user.pk
+            or obj.test.shares.filter(teacher=request.user).exists()
+        )
+    if not allowed:
+        ids = list(request.session.get("exam_attempts", {}).keys())
+        attempts = Attempt.objects.filter(
+            pk__in=ids, session_key=request.session.session_key
+        ).select_related("delivery__version")
+        for a in attempts:
+            if (
+                a.status == "running" and not a.blocked and a.deadline > timezone.now()
+            ) or a.delivery.released:
+                if any(
+                    q.get("image") == f"/api/v1/media/{obj.pk}"
+                    for q in a.delivery.version.payload["questions"]
+                ):
+                    allowed = True
+                    break
+    if not allowed:
+        raise PermissionDenied()
+    return FileResponse(obj.file.open("rb"), content_type="image/jpeg")
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def health(request):
+    from django.db import connection
+
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT 1")
+    return Response({"status": "ok"})
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def student_results(request, code):
+    d = get_object_or_404(Delivery, pk=code)
+    student = Student.objects.filter(
+        username=str(request.data.get("username", "")).strip().lower(), active=True
+    ).first()
+    if not student or not check_password(
+        request.data.get("password", ""), student.password
+    ):
+        raise PermissionDenied("Invalid student credentials.")
+    a = (
+        d.attempts.filter(student=student, status="submitted")
+        .order_by("-submitted_at")
+        .first()
+    )
+    if not a:
+        raise ValidationError("No submitted attempt was found for this account.")
+    bind_session(request, a)
+    return Response(attempt_data(a))

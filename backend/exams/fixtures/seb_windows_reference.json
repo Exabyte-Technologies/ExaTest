@@ -1,0 +1,83 @@
+{
+  "source": "https://github.com/SafeExamBrowser/seb-win-refactoring/blob/master/SafeExamBrowser.Configuration/ConfigurationData/Json.cs",
+  "source_sha256": "13a3f2ecd1798a4464db175ff283e48e5ed67ef723c938db3182a311332d7ce8",
+  "method": "Official Json.cs compiled unchanged with .NET 8; input converted to dictionary/list/bool/int/string and binary examKeySalt. No native app execution.",
+  "settings": {
+    "startURL": "https://exam.example.com/take/11111111-2222-4333-8444-555555555555",
+    "sebConfigPurpose": 0,
+    "examKeySalt": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "allowQuit": true,
+    "hashedQuitPassword": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "hashedAdminPassword": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "quitURL": "https://exam.example.com/exam-exit/11111111-2222-4333-8444-555555555555",
+    "quitURLConfirm": true,
+    "browserWindowWebView": 3,
+    "sendBrowserExamKey": true,
+    "allowPreferencesWindow": false,
+    "allowSwitchToApplications": false,
+    "allowScreenSharing": false,
+    "allowVideoCapture": false,
+    "allowAudioCapture": false,
+    "allowDownUploads": false,
+    "enablePrintScreen": false,
+    "enablePrivateClipboard": true,
+    "enableJavaScript": true,
+    "URLFilterEnable": true,
+    "URLFilterEnableContentFilter": false,
+    "urlFilterRegex": false,
+    "URLFilterRules": [
+      {
+        "active": true,
+        "regex": false,
+        "action": 1,
+        "expression": "https://exam.example.com/take/11111111-2222-4333-8444-555555555555*"
+      },
+      {
+        "active": true,
+        "regex": false,
+        "action": 1,
+        "expression": "https://exam.example.com/api/v1/*"
+      },
+      {
+        "active": true,
+        "regex": false,
+        "action": 1,
+        "expression": "https://exam.example.com/assets/*"
+      },
+      {
+        "active": true,
+        "regex": false,
+        "action": 1,
+        "expression": "https://exam.example.com/exam-exit/11111111-2222-4333-8444-555555555555"
+      },
+      {
+        "active": true,
+        "regex": false,
+        "action": 1,
+        "expression": "https://reference.example.com/"
+      }
+    ],
+    "browserWindowAllowReload": true,
+    "allowBrowsingBackForward": false,
+    "allowSpellCheck": false,
+    "showTaskBar": true,
+    "showTime": true,
+    "showReloadButton": false,
+    "allowedDisplaysMaxNumber": 1,
+    "additionalResources": [
+      {
+        "active": true,
+        "title": "Unicode 中文 \"quote\" \\slash",
+        "URL": "https://reference.example.com/",
+        "identifier": "0",
+        "autoOpen": false,
+        "resetSession": false,
+        "additionalResources": []
+      }
+    ],
+    "logLevel": 4,
+    "browserWindowShowURL": 2
+  },
+  "canonical": "{\"additionalResources\":[{\"active\":true,\"additionalResources\":[],\"autoOpen\":false,\"identifier\":\"0\",\"resetSession\":false,\"title\":\"Unicode 中文 \"quote\" \\slash\",\"URL\":\"https://reference.example.com/\"}],\"allowAudioCapture\":false,\"allowBrowsingBackForward\":false,\"allowDownUploads\":false,\"allowedDisplaysMaxNumber\":1,\"allowPreferencesWindow\":false,\"allowQuit\":true,\"allowScreenSharing\":false,\"allowSpellCheck\":false,\"allowSwitchToApplications\":false,\"allowVideoCapture\":false,\"browserWindowAllowReload\":true,\"browserWindowShowURL\":2,\"browserWindowWebView\":3,\"enableJavaScript\":true,\"enablePrintScreen\":false,\"enablePrivateClipboard\":true,\"examKeySalt\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=\",\"hashedAdminPassword\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"hashedQuitPassword\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"logLevel\":4,\"quitURL\":\"https://exam.example.com/exam-exit/11111111-2222-4333-8444-555555555555\",\"quitURLConfirm\":true,\"sebConfigPurpose\":0,\"sendBrowserExamKey\":true,\"showReloadButton\":false,\"showTaskBar\":true,\"showTime\":true,\"startURL\":\"https://exam.example.com/take/11111111-2222-4333-8444-555555555555\",\"URLFilterEnable\":true,\"URLFilterEnableContentFilter\":false,\"urlFilterRegex\":false,\"URLFilterRules\":[{\"action\":1,\"active\":true,\"expression\":\"https://exam.example.com/take/11111111-2222-4333-8444-555555555555*\",\"regex\":false},{\"action\":1,\"active\":true,\"expression\":\"https://exam.example.com/api/v1/*\",\"regex\":false},{\"action\":1,\"active\":true,\"expression\":\"https://exam.example.com/assets/*\",\"regex\":false},{\"action\":1,\"active\":true,\"expression\":\"https://exam.example.com/exam-exit/11111111-2222-4333-8444-555555555555\",\"regex\":false},{\"action\":1,\"active\":true,\"expression\":\"https://reference.example.com/\",\"regex\":false}]}",
+  "config_key": "b90e33c8f021f92f328e2b2632d56e49ebd2db4ddae372ff8d8a70b15cec975c"
+}

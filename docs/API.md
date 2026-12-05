@@ -1,0 +1,67 @@
+# API v1
+
+All paths start with `/api/v1`. JSON is the default format. Obtain a CSRF cookie with `GET /session`, then send it in `X-CSRFToken` on unsafe methods, including anonymous student entry. Cookies are HttpOnly, Secure in production, and SameSite=Lax. Teacher and student permissions are checked server-side.
+
+| Resource | Operations |
+| --- | --- |
+| `/session` | GET current teacher identity and CSRF cookie |
+| `/auth/{register,login,logout,verify,resend,reset,reset-confirm}` | POST account lifecycle |
+| `/tests` | GET accessible tests; POST new test |
+| `/tests/{id}` | GET draft; PATCH edit/archive; POST independent copy |
+| `/tests/{id}/shares` | POST grant/change role; DELETE revoke |
+| `/tests/{id}/media` | POST PNG/JPEG/WebP image, normalized to JPEG |
+| `/rosters` | GET accessible rosters; POST new roster |
+| `/rosters/{id}` | GET students; POST bulk generate accounts or attach an account already accessible through another roster |
+| `/rosters/{id}/shares` | POST grant/change view/manage role; DELETE revoke |
+| `/rosters/{id}/students/{student}/reset` | POST one-time replacement password |
+| `/deliveries` | GET owned deliveries; POST immutable publication |
+| `/deliveries/{uuid}` | GET public metadata (extra owner fields when authorized); PATCH owner settings |
+| `/deliveries/{uuid}/launch` | POST short-lived configuration and `sebs://` URLs |
+| `/deliveries/{uuid}/config?token=...` | GET SEB configuration |
+| `/deliveries/{uuid}/verify` | POST SEB proof check |
+| `/deliveries/{uuid}/enter` | POST account or name entry; resume existing running account attempt |
+| `/deliveries/{uuid}/recover` | POST recovery code and SEB proof for running attempts |
+| `/deliveries/{uuid}/results` | POST student credentials to view the latest submitted attempt |
+| `/deliveries/{uuid}/monitor` | GET owner attempt records; POST account-specific accommodation |
+| `/deliveries/{uuid}/export` | GET private CSV export |
+| `/attempts/{uuid}/{read,save,submit}` | POST session-bound student operations with SEB proof while running |
+| `/attempts/{uuid}/manage` | PATCH owner grades, extra minutes or unlock |
+| `/media/{uuid}` | GET authorized image |
+| `/health` | GET database-backed health check |
+
+## Question and attempt contracts
+
+Question `type` is one of `mcq`, `multiple_select`, `true_false`, `blank`, `short`, `essay`, `numerical`. Every question has a stable UUID, prompt and positive points. Choice answers are option indices. Blanks use accepted strings and an optional case-sensitive flag. Numerical answers and tolerance use decimal strings. Short/essay rubrics are teacher-only.
+
+Published delivery snapshots contain complete grading definitions. Student question serializers include only ID, type, prompt, points, options and image URL until correct answers are explicitly released.
+
+A save submits a full `answers` object, `flags`, and its last server `revision`. The server locks the attempt and returns `409` for stale revisions. Accepted saves increment the revision. Clients must reconcile conflicts rather than overwrite unseen saves. Submit is idempotent once completed. Server time and deadline are returned so clients can correct their clocks; only server time is authoritative.
+
+SEB proof is `{url, configKey, browserExamKey}` inside the `seb` object. Key fields are the native URL-bound hashes, not raw keys. Raw approved Browser Exam Keys are teacher-only settings. Recovery is scoped to one delivery and moves the attempt’s session binding.
+
+## Permissions
+
+Test owner: manage sharing, archive, publish and copy. Test editor: edit and copy. Test viewer: read and copy. Roster owner: share/manage; manager: generate/reset/attach; viewer: read/use assigned roster. Only a delivery owner can monitor, grade, export or release its results. Sharing an original never shares its deliveries/results. Installation administrators use Django admin for account operations.
+
+Name-entry identity is self-reported. Account attempt limits are enforced across sessions; guest limits are per browser session and cannot establish per-person uniqueness. Optional information fields apply to either entry mode. Results can remain provisional until every manually graded question has a mark.
+
+## Website-managed SEB configuration
+
+`GET /seb/settings-schema` requires a verified teacher and returns schema version, guided defaults, typed supported native settings, platform labels and protected keys. Create a delivery with `seb_verification_mode: "config"` (default) or `"strict"`, and optional:
+
+```json
+{
+  "seb_options": {
+    "settings": {"allowSpellCheck": false},
+    "advanced": {"allowSpellCheck": true, "showReloadButton": true},
+    "allowed_urls": ["https://reference.example.com/*"],
+    "blocked_urls": ["https://reference.example.com/answers/*"]
+  }
+}
+```
+
+Advanced values override guided values. Only schema-supported keys are accepted. The owner response adds `seb_options`, `seb_config_revision`, redacted `seb_effective_settings`, `seb_locked`, private `browser_keys` and a revision-bound `config_url`. Public responses expose only mode/readiness alongside ordinary delivery metadata.
+
+PATCH configuration with the current integer `seb_config_revision`; missing/stale revisions return `409`. Changing options/mode or sending `reset_quit_password: true` regenerates the profile and clears approved keys. Register Strict keys in a subsequent PATCH using the returned revision. Invalid updates are atomic. Every configuration write is rejected after an attempt exists. Existing deliveries retain Strict policy and exact stored profiles on migration.
+
+Automatic proofs require `{url, configKey}`. Strict additionally requires `browserExamKey`. Values are URL-bound SHA-256 hashes from the native JavaScript API, not raw keys. Header fallback hashes the actual API request URL rather than the exam document URL.

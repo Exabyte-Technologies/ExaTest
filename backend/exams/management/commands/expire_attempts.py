@@ -1,0 +1,44 @@
+import signal, time
+from django.core.management.base import BaseCommand
+from django.db import transaction, connection, close_old_connections
+from django.utils import timezone
+from exams.models import Attempt, RateBucket
+from exams.domain import finish
+
+
+class Command(BaseCommand):
+    help = "Finalize expired attempts, with optional continuous polling."
+
+    def add_arguments(self, parser):
+        parser.add_argument("--loop", action="store_true")
+
+    def handle(self, *args, **options):
+        self.running = True
+        signal.signal(signal.SIGTERM, lambda *args: setattr(self, "running", False))
+        while self.running:
+            close_old_connections()
+            while True:
+                with transaction.atomic():
+                    rows = (
+                        Attempt.objects.filter(
+                            status="running", deadline__lte=timezone.now()
+                        )
+                        .select_related("delivery__version")
+                        .order_by("deadline")
+                    )
+                    rows = (
+                        rows.select_for_update(skip_locked=True, of=("self",))
+                        if connection.features.has_select_for_update_skip_locked
+                        else rows.select_for_update()
+                    )
+                    batch = list(rows[:100])
+                    for attempt in batch:
+                        finish(attempt)
+                if len(batch) < 100:
+                    break
+            RateBucket.objects.filter(
+                started_at__lt=timezone.now() - timezone.timedelta(minutes=5)
+            ).delete()
+            if not options["loop"]:
+                return
+            time.sleep(5)

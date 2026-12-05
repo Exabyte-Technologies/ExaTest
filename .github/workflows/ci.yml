@@ -1,0 +1,45 @@
+name: Validate
+on: [push, pull_request]
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: exatest
+          POSTGRES_USER: exatest
+          POSTGRES_PASSWORD: test-only-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U exatest"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DEBUG: "1"
+      POSTGRES_HOST: localhost
+      POSTGRES_DB: exatest
+      POSTGRES_USER: exatest
+      POSTGRES_PASSWORD: test-only-password
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt
+      - run: python backend/manage.py collectstatic --noinput
+      - run: python backend/manage.py test exams
+      - run: python backend/manage.py makemigrations --check --dry-run
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --prefix frontend
+      - run: npm test --prefix frontend
+      - run: npm run build --prefix frontend
+      - run: cp .env.example .env
+      - run: docker compose config --quiet

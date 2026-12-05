@@ -1,0 +1,48 @@
+# Validation and release gates
+
+## Automated checks
+
+The Django suite covers account verification, guest CSRF, permissions, test copies, shared reusable credentials, password privacy/reset permissions, required names, optional fields, entry-mode restrictions, grading-secret privacy, attempt limits/retakes, stale saves, duplicate submission, deadline expiry, recovery takeover, grading bounds, frozen publication, schedules/accommodations, closure, SEB proofs and mid-attempt blocking, configuration encoding, objective grading and private CSV export.
+
+Frontend checks include TypeScript compilation, production bundling and response/transport tests. Test output is the source of truth for the number of checks passed.
+
+## Native SEB acceptance (required before classroom production)
+
+For each supported Windows/macOS/iOS/iPadOS client build:
+
+1. Install the official SEB app. Create an Automatic delivery entirely on the website; verify entry without registering keys. Separately create a Strict delivery, download its configuration and register that build’s Browser Exam Key without altering the file.
+2. Follow the test URL from an ordinary browser; test protocol launch, the explicit launch button, configuration-download fallback and missing-app guidance.
+3. Enter once using credentials and once using required names plus each optional field type.
+4. Verify correct configuration succeeds and modified configuration or a spoofed user-agent fails before receiving questions. Strict must also reject unapproved builds. Before the first attempt, change settings and confirm the old file/token fails; after entry confirm the editor is locked.
+5. Save every supported response type; reload and recover without losing acknowledged answers. Disconnect briefly, reconnect before deadline and confirm pending saves are acknowledged.
+6. Confirm the server enforces expiry despite changing the device clock; verify no receipt is shown for an unacknowledged offline submission.
+7. Submit twice, confirm one immutable submission, and follow the quit link. Test supervisor exit and teacher unlock after failed verification.
+8. Grade, release results with/without correct answers, and confirm withdrawn results are no longer available on refresh.
+9. Check iPad touch targets, keyboard operation, focus indicators, landscape/portrait layouts, and question-image access.
+
+These checks cannot be replaced by browser emulation. Record exact client/OS versions and outcomes.
+
+## Capacity gate
+
+Run the disposable-delivery benchmark in `tools/load_test.py` against a PostgreSQL staging deployment using 200 concurrent students. Record hardware, p95 saves, errors and acknowledged-answer integrity. Required: p95 under one second and zero lost acknowledged answers. Run backup/restore and service-restart recovery drills on staging.
+
+Docker daemon availability, native-device availability and results from the above manual gates must be reported separately from passing unit tests.
+
+## Local implementation results
+
+- Backend test counts and database details are recorded in `validation-results.json`, including migration preservation and website configuration checks.
+- Frontend response/state tests and SEB editor tests pass; TypeScript and the production bundle compile successfully.
+- The HTTP smoke test validates all seven question types, account login, CSRF, student entry, save/submit, manual grading, result privacy and post-closure recovery through the proxy.
+- The direct Linux-proxy workload completed 200 concurrent students, 1,200 acknowledged saves and 200 verified submissions, with zero errors. Save p95 was 0.455 seconds over six rounds at ten-second intervals.
+- An earlier Mac-to-Docker host-port startup burst aborted after connection resets before attempts began. This remains a deployment-path limitation; the passing Linux test does not establish public HTTPS capacity.
+- The production npm dependency audit reports zero known vulnerabilities after upgrading React Router.
+
+Machine-readable evidence is in `validation-results.json`. The desktop Chrome configuration flow was exercised through the native accessibility UI: invalid JSON, creation without manual keys, advanced override indicators and redacted saved preview. Mobile visual checks, real SEB device checks and public-network HTTPS capacity remain unverified. Local backup/restore and restart drills passed.
+
+Source finish review identified and repaired teacher-save overwrites, unguarded internal navigation, delayed device restoration, storage failures, timeout copy loss and low-contrast field edges. Regression tests cover acknowledgement reconciliation, retained timeout copies and answer equality across PostgreSQL JSON key order.
+
+Website-configuration requirement mapping and outstanding native gates are recorded in [SEB acceptance](SEB-ACCEPTANCE.md). The generated profile matches the official Windows serializer fixture; synthetic proof tests do not execute native SEB.
+
+The local restore drill reproduced all 18 model snapshots and protected media hashes, then verified recovery and submission through TLS with Secure cookies and anonymous-media rejection. The isolated HTTPS workload passed 200 students, 1,200 acknowledged saves and 200 submissions with p95 save latency 0.417 seconds and no errors. This uses a private CA explicitly trusted by the clients, not a public domain or a disabled certificate check.
+
+WebKit compatibility work adds a Safari 12/ES2018 build target, secure UUID and JSON-copy fallbacks, sRGB color and layout fallbacks, and reachable native request-header verification when JavaScript proofs are unavailable. These source/build checks do not prove native SEB kiosk enforcement. Safari UI automation expired before it supplied evidence, so no Safari visual pass is claimed.
