@@ -72,6 +72,9 @@ export type Delivery = {
   opens_at: string | null;
   closes_at: string | null;
   closed: boolean;
+  start_mode?: "independent" | "unified";
+  class_paused?: boolean;
+  unified_started_at?: string | null;
   released: boolean;
   show_answers: boolean;
   question_count: number;
@@ -86,7 +89,24 @@ export type Delivery = {
 };
 export type Grade = { score: number | null; feedback: string };
 export type Answer = string | number[];
-export type Attempt = {
+export type ProctorMessage = {
+  id: number;
+  kind: "announce" | "teacher_message" | "student_message";
+  text: string;
+  created_at: string;
+};
+export type LiveAttempt = {
+  status: string;
+  live_state: "waiting" | "running" | "paused" | "submitted" | "not_started";
+  control_revision: number;
+  deadline: string | null;
+  remaining_seconds: number | null;
+  server_time: string;
+  blocked: boolean;
+  hand_raised_at: string | null;
+  messages?: ProctorMessage[];
+};
+export type Attempt = Partial<LiveAttempt> & {
   instructions?: string;
   id: string;
   delivery_id: string;
@@ -97,7 +117,7 @@ export type Attempt = {
   blocked: boolean;
   revision: number;
   started_at: string;
-  deadline: string;
+  deadline: string | null;
   last_seen: string;
   submitted_at: string | null;
   answers: Record<string, Answer>;

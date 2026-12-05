@@ -1,3 +1,6 @@
+import { StudentAssistance, TeacherProctor } from "./Proctor";
+import type { LiveAttempt } from "./types";
+import { applyLiveState, canEditAttempt } from "./sync";
 import { copyJSON, newId, detectFlexGap } from "./compatibility";
 import React, {
   useState,
@@ -2001,6 +2004,7 @@ function CreateDelivery() {
   const [seb, setSeb] = useState(true);
   const [sebDraft, setSebDraft] = useState(emptySebDraft);
   const [duration, setDuration] = useState(45);
+  const [startMode, setStartMode] = useState("independent");
   const [attempts, setAttempts] = useState(1);
   const [opens, setOpens] = useState("");
   const [closes, setCloses] = useState("");
@@ -2032,6 +2036,7 @@ function CreateDelivery() {
                 seb_required: seb,
                 ...(seb ? configurationPayload(sebDraft) : {}),
                 duration_minutes: duration,
+                start_mode: startMode,
                 max_attempts: attempts,
                 opens_at: opens ? new Date(opens).toISOString() : null,
                 closes_at: closes ? new Date(closes).toISOString() : null,
@@ -2199,6 +2204,15 @@ function CreateDelivery() {
             Add optional field
           </button>
           <h2>Timing and attempts</h2>
+          <Field label="How students start">
+            <select value={startMode} onChange={(event) => setStartMode(event.target.value)}>
+              <option value="independent">Independent start</option>
+              <option value="unified">Unified start</option>
+            </select>
+            <small>{startMode === "unified"
+              ? "Students wait in a lobby until you start the exam for the class."
+              : "Each student’s timer starts when they enter."}</small>
+          </Field>
           <div className="form-row">
             <Field label="Duration in minutes">
               <input
@@ -2385,6 +2399,7 @@ function DeliveryMonitor() {
       </div>
       {current === "progress" ? (
         <>
+          {!selected && <TeacherProctor key={d.id} delivery={d} onChange={reload} />}
           {!d.ready && (
             <Notice kind="info">
               Finish Strict verification setup before sharing this delivery with
@@ -2525,6 +2540,9 @@ function DeliveryMonitor() {
                           ? "Blocked"
                           : a.status === "submitted"
                             ? "Submitted"
+                            : a.live_state === "waiting" ? "Waiting"
+                            : a.live_state === "paused" ? "Paused"
+                            : a.live_state === "not_started" ? "Did not start"
                             : `${Object.values(a.answers).filter((v) => (Array.isArray(v) ? v.length : !!v.trim())).length} / ${d.question_count} answered`}
                       </span>
                     </td>
@@ -2546,7 +2564,7 @@ function DeliveryMonitor() {
                           >
                             Review & grade
                           </button>
-                        ) : (
+                        ) : a.status === "running" ? (
                           <button
                             type="button"
                             onClick={async () => {
@@ -2564,7 +2582,7 @@ function DeliveryMonitor() {
                           >
                             Add 5 minutes
                           </button>
-                        )}
+                        ) : null}
                         {a.blocked && (
                           <button
                             type="button"
@@ -2593,8 +2611,7 @@ function DeliveryMonitor() {
           ) : (
             <Empty title="Waiting for your students">
               <p>
-                Attempts will appear here when students start. Progress
-                refreshes every 10 seconds.
+                Students appear here after they join the delivery.
               </p>
             </Empty>
           )}
@@ -2977,7 +2994,7 @@ function Join() {
 }
 function StudentEntry() {
   const { id } = useParams();
-  const { data: d, error } = useResource<Delivery>("/deliveries/" + id);
+  const { data: d, error } = useResource<Delivery>("/deliveries/" + id, 2000);
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [mode, setMode] = useState("");
   const [first, setFirst] = useState("");
@@ -3030,7 +3047,7 @@ function StudentEntry() {
     }
     setAttempt(a);
   };
-  if (attempt) return <ExamRunner initial={attempt} onUpdate={setAttempt} />;
+  if (attempt) return <ExamRunner key={attempt.id} initial={attempt} onUpdate={setAttempt} />;
   return (
     <StudentFrame title={d?.title}>
       <section className="student-entry">
@@ -3048,6 +3065,7 @@ function StudentEntry() {
         )}
         {error && <Notice>{error}</Notice>}
         {err && <Notice>{err}</Notice>}
+        {d?.closed && <Notice kind="info">Entry is closed. If you already joined, sign in again or recover your attempt.</Notice>}
         {resuming ? (
           <Loading />
         ) : (
@@ -3101,7 +3119,7 @@ function StudentEntry() {
                     </div>
                   )}
                   <AsyncForm
-                    label="Start or resume test"
+                    label={d.start_mode === "unified" && !d.unified_started_at ? "Join waiting room" : "Start or resume test"}
                     submit={async () => {
                       accept(
                         await api<Attempt>("/deliveries/" + id + "/enter", {
@@ -3334,7 +3352,10 @@ function ExamRunner({
     new Date(initial.server_time).getTime() - Date.now(),
   );
   const key = "exatest-pending-" + initial.id;
-  const ended = React.useRef(false);
+  const lastLiveContact = React.useRef(Date.now());
+  const [disconnected, setDisconnected] = useState(false);
+  const [liveError, setLiveError] = useState("");
+  const canAnswer = () => canEditAttempt(ref.current, Date.now() - lastLiveContact.current);
   const persist = (next: Attempt) => {
     void set(key, {
       answers: next.answers,
@@ -3382,7 +3403,7 @@ function ExamRunner({
   }, [key]);
   const save = React.useCallback(
     async (submit = false) => {
-      if (busy.current || ref.current.status !== "running" || conflict) return;
+      if (busy.current || !canAnswer() || conflict) return;
       busy.current = true;
       if (submit) setSubmitting(true);
       setSaveState(submit ? "Submitting…" : "Saving answers…");
@@ -3392,6 +3413,7 @@ function ExamRunner({
           "/attempts/" + snapshot.id + "/" + (submit ? "submit" : "save"),
           {
             revision: snapshot.revision,
+            control_revision: snapshot.control_revision || 0,
             answers: snapshot.answers,
             flags: snapshot.flags,
             seb: await sebProof(snapshot.delivery_id),
@@ -3400,8 +3422,9 @@ function ExamRunner({
         clockOffset.current =
           new Date(result.server_time).getTime() - Date.now();
         const merged = mergeAcknowledgement(ref.current, snapshot, result);
-        const next = merged.attempt;
+        const next = { ...merged.attempt, messages: ref.current.messages };
         replace(next);
+        lastLiveContact.current = Date.now();
         dirtyRef.current = merged.dirty;
         setDirty(dirtyRef.current);
         if (merged.pending) await set(key, merged.pending);
@@ -3421,6 +3444,18 @@ function ExamRunner({
         }
       } catch (e) {
         setSaveState("Not saved yet");
+        if (e instanceof ApiError && e.status === 423) {
+          replace(applyLiveState(ref.current, e.data as LiveAttempt));
+          clockOffset.current = Date.parse(ref.current.server_time) - Date.now();
+          lastLiveContact.current = Date.now();
+          setConfirm(false);
+          setSaveState("Changes pending");
+          return;
+        }
+        if (e instanceof ApiError && e.status === 403) {
+          setLiveError(e.message);
+          replace({ ...ref.current, blocked: true });
+        }
         if (e instanceof ApiError && e.status === 409) {
           try {
             const pendingAnswers = ref.current.answers;
@@ -3449,56 +3484,107 @@ function ExamRunner({
     },
     [conflict, key, onUpdate],
   );
-  useEffect(() => {
-    const t = setInterval(() => {
-      if (dirtyRef.current) void save();
-    }, 2000);
-    const online = () => {
-      if (dirtyRef.current) void save();
-    };
-    window.addEventListener("online", online);
-    return () => {
-      clearInterval(t);
-      window.removeEventListener("online", online);
-    };
-  }, [save]);
-  useEffect(() => {
-    const tick = () => {
-      const seconds = Math.max(
-        0,
-        Math.ceil(
-          (new Date(ref.current.deadline).getTime() -
-            Date.now() -
-            clockOffset.current) /
-            1000,
-        ),
+  const refreshLive = useCallback(async (signal?: AbortSignal, assistance?: Record<string, unknown>) => {
+    if (busy.current || !["waiting", "running"].includes(ref.current.status)) {
+      if (assistance) throw new Error("The exam is syncing. Please try again.");
+      return;
+    }
+    busy.current = true;
+    const snapshot = ref.current;
+    const path = "/attempts/" + snapshot.id;
+    try {
+      const seb = await sebProof(snapshot.delivery_id);
+      const live = await api<LiveAttempt>(
+        path + (assistance ? "/assistance" : "/live"),
+        { ...assistance, seb }, undefined, signal,
       );
-      setRemaining(seconds);
-      if (seconds > 0 && seconds <= 5 && dirtyRef.current) void save();
-      if (!seconds && ref.current.status === "running" && !ended.current) {
-        ended.current = true;
-        void sebProof(ref.current.delivery_id)
-          .then((seb) =>
-            api<Attempt>("/attempts/" + ref.current.id + "/read", { seb }),
-          )
-          .then((result) => {
-            replace(result);
-            if (result.status === "submitted") onUpdate(result);
-            else ended.current = false;
-          })
-          .catch((e) => {
-            setErr(
-              "Time has ended. Reconnect to retrieve your submission receipt. " +
-                errorText(e),
-            );
-            ended.current = false;
-          });
+      if (signal?.aborted) return;
+      clockOffset.current = Date.parse(live.server_time) - Date.now();
+      lastLiveContact.current = Date.now();
+      setDisconnected(false);
+      setLiveError("");
+      if (live.status === "submitted" ||
+        (live.live_state === "running" && !snapshot.questions.length)) {
+        const latest = await api<Attempt>(path + "/read", { seb }, undefined, signal);
+        if (signal?.aborted) return;
+        if (latest.status === "submitted") {
+          if (dirtyRef.current) persist(ref.current);
+          replace(latest);
+          onUpdate(latest);
+          return;
+        }
+        const local = ref.current;
+        if (dirtyRef.current && local.revision !== latest.revision) {
+          setConflict({ answers: local.answers, flags: local.flags, revision: local.revision });
+        }
+        const sameRevision = dirtyRef.current && local.revision === latest.revision;
+        replace({
+          ...latest,
+          messages: live.messages,
+          ...(sameRevision ? { answers: local.answers, flags: local.flags } : {}),
+        });
+      } else {
+        replace(applyLiveState(ref.current, live));
       }
+      if (live.live_state !== "running") setConfirm(false);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 403) {
+        setLiveError(error.message);
+        replace({ ...ref.current, blocked: true });
+      }
+      if (assistance) throw error;
+    } finally {
+      busy.current = false;
+    }
+  }, [key, onUpdate]);
+
+  useEffect(() => {
+    if (hydrating) return;
+    let stopped = false;
+    let timer: number;
+    let controller: AbortController | undefined;
+    const poll = () => {
+      if (stopped || controller || !["waiting", "running"].includes(ref.current.status)) return;
+      window.clearTimeout(timer);
+      controller = new AbortController();
+      const timeout = window.setTimeout(() => controller?.abort(), 4500);
+      void refreshLive(controller.signal).finally(() => {
+        window.clearTimeout(timeout);
+        controller = undefined;
+        if (!stopped) timer = window.setTimeout(poll, 2000);
+      });
     };
+    const reconnect = () => poll();
+    const visibility = () => { if (!document.hidden) poll(); };
+    poll();
+    // Stagger autosave from status polls so a slow heartbeat does not starve writes.
+    const saves = window.setInterval(() => {
+      if (dirtyRef.current) void save();
+    }, 1700);
+    window.addEventListener("online", reconnect);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      stopped = true;
+      controller?.abort();
+      window.clearTimeout(timer);
+      window.clearInterval(saves);
+      window.removeEventListener("online", reconnect);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, [hydrating, refreshLive, save]);
+
+  useEffect(() => {
+    function tick() {
+      const current = ref.current;
+      const seconds = current.live_state === "paused" ? (current.remaining_seconds || 0) :
+        current.deadline ? (Date.parse(current.deadline) - Date.now() - clockOffset.current) / 1000 : 0;
+      setRemaining(Math.max(0, Math.ceil(seconds)));
+      setDisconnected(Date.now() - lastLiveContact.current >= 6000);
+    }
     tick();
-    const timer = setInterval(tick, 1000);
-    return () => clearInterval(timer);
-  }, [onUpdate, save]);
+    const timer = window.setInterval(tick, 250);
+    return () => window.clearInterval(timer);
+  }, []);
   useEffect(() => {
     const fn = (e: BeforeUnloadEvent) => {
       if (dirtyRef.current) {
@@ -3515,11 +3601,62 @@ function ExamRunner({
         <Loading />
       </StudentFrame>
     );
+  const assistance = <StudentAssistance
+    live={{ hand_raised_at: a.hand_raised_at || null, messages: a.messages }}
+    send={(body) => refreshLive(undefined, body)}
+  />;
+  const recoveryBanner = recovery && (
+    <section className="recovery-banner">
+      <div>
+        <strong>Keep your recovery code</strong>
+        <p>Use this code if you need to reopen this attempt.</p>
+        <code>{recovery}</code>
+      </div>
+      <button type="button" onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(recovery);
+        } catch {
+          setErr("Select and copy the recovery code manually.");
+        }
+      }}>Copy code</button>
+      <button type="button" onClick={() => setRecovery("")}>Dismiss</button>
+    </section>
+  );
+  if (!canAnswer() || disconnected) {
+    const heading = a.status === "not_started" ? "The exam closed before you started"
+      : a.blocked ? "Ask your proctor for assistance"
+      : disconnected ? "Reconnecting to the exam"
+      : a.live_state === "paused" ? "Exam paused"
+      : "Waiting for the proctor";
+    return (
+      <StudentFrame title={a.title} detail={a.first_name + " " + a.last_name}>
+        <section className="student-entry" aria-labelledby="hold-title">
+          <h1 id="hold-title" aria-live="polite">{heading}</h1>
+          {a.status === "not_started" ? (
+            <>
+              <p>No attempt was counted.</p>
+              <a className="button" href={"/exam-exit/" + a.delivery_id}>Exit exam</a>
+            </>
+          ) : <>
+            <p>{a.blocked ? liveError || "Your proctor can unlock the attempt."
+              : disconnected ? "Keep this page open while we check your exam status."
+              : a.live_state === "paused" ? "Your timer is paused. The exam will reopen when the proctor resumes it."
+              : "Your questions and timer will appear when the proctor starts the exam."}</p>
+            {a.live_state === "paused" && <p>{Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")} remaining</p>}
+            {recoveryBanner}
+            {err && <Notice>{err}</Notice>}
+            {!a.blocked && assistance}
+          </>}
+        </section>
+      </StudentFrame>
+    );
+  }
   const q = a.questions[index];
   const answered = Object.values(a.answers).filter((v) =>
     Array.isArray(v) ? v.length : !!v.trim(),
   ).length;
   const change = (value: Answer) => {
+    if (!canAnswer()) return;
     const next = {
       ...ref.current,
       answers: { ...ref.current.answers, [q.id]: value },
@@ -3532,6 +3669,7 @@ function ExamRunner({
     if (remaining <= 5) void save();
   };
   const toggleFlag = () => {
+    if (!canAnswer()) return;
     const next = {
       ...ref.current,
       flags: ref.current.flags.includes(q.id)
@@ -3563,30 +3701,8 @@ function ExamRunner({
         </>
       }
     >
-      {recovery && (
-        <section className="recovery-banner">
-          <div>
-            <strong>Keep your recovery code</strong>
-            <p>Use this code if you need to reopen this attempt.</p>
-            <code>{recovery}</code>
-          </div>
-          <button
-            type="button"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(recovery);
-              } catch {
-                setErr("Select and copy the recovery code manually.");
-              }
-            }}
-          >
-            Copy code
-          </button>
-          <button type="button" onClick={() => setRecovery("")}>
-            Dismiss
-          </button>
-        </section>
-      )}
+      {recoveryBanner}
+      {assistance}
       {err && (
         <Notice>
           {err}{" "}

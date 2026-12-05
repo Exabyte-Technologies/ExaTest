@@ -3,7 +3,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction, connection, close_old_connections
 from django.utils import timezone
 from exams.models import Attempt, RateBucket
-from exams.domain import finish
+from exams.proctor import ACTIVE, expire
 
 
 class Command(BaseCommand):
@@ -21,7 +21,7 @@ class Command(BaseCommand):
                 with transaction.atomic():
                     rows = (
                         Attempt.objects.filter(
-                            status="running", deadline__lte=timezone.now()
+                            status__in=ACTIVE, deadline__lte=timezone.now()
                         )
                         .select_related("delivery__version")
                         .order_by("deadline")
@@ -33,7 +33,7 @@ class Command(BaseCommand):
                     )
                     batch = list(rows[:100])
                     for attempt in batch:
-                        finish(attempt)
+                        expire(attempt, timezone.now())
                 if len(batch) < 100:
                     break
             RateBucket.objects.filter(

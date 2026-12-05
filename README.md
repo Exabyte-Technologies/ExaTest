@@ -13,6 +13,7 @@ A Docker-hosted testing platform for teachers and students. Built with React, Ty
 - Immutable delivery snapshots, schedules, timers, per-student accommodations and retakes.
 - Website-managed SEB settings, generated `.seb` files and Config Keys, Automatic verification without manual keys, and optional Strict build verification.
 - SEB-required or browser-permitted deliveries, launch links, revision-controlled configuration downloads and settings locked after students begin.
+- Live proctoring with separate admission and pause controls, a Unified start waiting room, class time extensions, announcements, hand requests, and private replies.
 - Device-local pending saves, recovery codes, revision-controlled autosaves, idempotent submission and server-side deadlines.
 - Live attempt monitoring, manual grading, teacher-controlled results release and CSV exports.
 

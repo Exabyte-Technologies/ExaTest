@@ -116,5 +116,52 @@
     "passed": true,
     "evidence_date": "2026-12-04"
   },
-  "canonical_checkout": "~/Files/GitHub/ExaTest"
+  "canonical_checkout": "~/Files/GitHub/ExaTest",
+  "live_proctoring": {
+    "postgresql_tests_passed": 81,
+    "frontend_tests_passed": 24,
+    "production_build": "passed",
+    "migration_drift": "none",
+    "browser": "Chrome on macOS with independent teacher and incognito student sessions",
+    "browser_verified": [
+      "Unified start creation and waiting room without questions",
+      "hand request, private reply and announcement",
+      "simultaneous start and closed admission",
+      "class pause with frozen student timer and hidden questions",
+      "individual pause survives class resume",
+      "class time extension and answer restored on individual resume",
+      "resumed exam submission receipt"
+    ],
+    "load_target": "isolated local Docker Linux Caddy proxy and PostgreSQL 17",
+    "load_runs": [
+      {
+        "students": 200,
+        "acknowledged_saves": 1200,
+        "verified_submissions": 200,
+        "autosave_p95_seconds": 0.1883094580261968,
+        "max_control_detection_seconds": {
+          "start": 2.025061126012588,
+          "pause_class": 2.0355579179886263,
+          "resume_class": 2.017850084026577
+        }
+      },
+      {
+        "students": 200,
+        "acknowledged_saves": 1200,
+        "verified_submissions": 200,
+        "autosave_p95_seconds": 0.09676416701404378,
+        "max_control_detection_seconds": {
+          "start": 2.0108137510251254,
+          "pause_class": 1.9797295850003138,
+          "resume_class": 1.9865562100021634
+        }
+      }
+    ],
+    "answer_readback": "Answers verified again after resume and after submission.",
+    "smoke_tests": {
+      "browser_delivery": true,
+      "automatic_and_strict_api_proofs": true
+    },
+    "native_seb": "No native client was installed on the local test host."
+  }
 }

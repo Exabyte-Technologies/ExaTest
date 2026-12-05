@@ -1,3 +1,4 @@
+from datetime import timedelta
 import base64, copy, gzip, hashlib, json, plistlib
 from datetime import datetime, timezone as dt_timezone
 from pathlib import Path
@@ -6,6 +7,7 @@ from django.core import signing
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
+from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework.exceptions import ValidationError
 from .tests import PlatformTests
@@ -523,10 +525,6 @@ class WebsiteSebTests(TestCase):
 class MigrationPreservationTests(TransactionTestCase):
     def test_existing_delivery_bytes_and_policy_are_preserved(self):
         old = ("exams", "0002_alter_teacher_username")
-        new = (
-            "exams",
-            "0003_delivery_seb_config_revision_delivery_seb_options_and_more",
-        )
         executor = MigrationExecutor(connection)
         executor.migrate([old])
         try:
@@ -555,9 +553,17 @@ class MigrationPreservationTests(TransactionTestCase):
                 config_key="b" * 64,
                 browser_keys=["c" * 64],
             )
+            deadline = timezone.now() + timedelta(minutes=45)
+            attempt = apps.get_model("exams", "Attempt").objects.create(
+                delivery=delivery, first_name="Existing", last_name="Student",
+                session_key="existing-session", recovery_hash="a" * 64,
+                deadline=deadline, answers={"example": "Existing answer"},
+                revision=2,
+            )
             executor = MigrationExecutor(connection)
-            executor.migrate([new])
-            new_apps = executor.loader.project_state([new]).apps
+            latest = executor.loader.graph.leaf_nodes()
+            executor.migrate(latest)
+            new_apps = executor.loader.project_state(latest).apps
             result = new_apps.get_model("exams", "Delivery").objects.get(pk=delivery.pk)
             self.assertEqual(result.seb_verification_mode, "strict")
             self.assertEqual(result.seb_options, {})
@@ -565,5 +571,13 @@ class MigrationPreservationTests(TransactionTestCase):
             self.assertEqual(result.seb_settings, previous)
             self.assertEqual(result.config_key, "b" * 64)
             self.assertEqual(result.browser_keys, ["c" * 64])
+            self.assertEqual(result.start_mode, "independent")
+            updated = new_apps.get_model("exams", "Attempt").objects.get(pk=attempt.pk)
+            self.assertEqual(updated.deadline, deadline)
+            self.assertEqual(updated.answers, {"example": "Existing answer"})
+            self.assertEqual(updated.revision, 2)
+            self.assertEqual(updated.control_revision, 0)
+            self.assertEqual(updated.status, "running")
         finally:
-            MigrationExecutor(connection).migrate([new])
+            executor = MigrationExecutor(connection)
+            executor.migrate(executor.loader.graph.leaf_nodes())

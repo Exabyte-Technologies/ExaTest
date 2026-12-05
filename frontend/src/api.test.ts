@@ -1,11 +1,13 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { api, ApiError } from "./api";
 import {
+  applyLiveState,
+  canEditAttempt,
   mergeAcknowledgement,
   mergeDraftAcknowledgement,
   sameAnswers,
 } from "./sync";
-import type { Attempt } from "./types";
+import type { Attempt, LiveAttempt } from "./types";
 afterEach(() => vi.unstubAllGlobals());
 function globals() {
   vi.stubGlobal("document", { cookie: "csrftoken=example-csrf" });
@@ -133,5 +135,44 @@ describe("draft and recovery safety", () => {
       true,
     );
     expect(sameAnswers({ a: "new" }, { a: "old" })).toBe(false);
+  });
+});
+
+describe("live exam controls", () => {
+  const live: LiveAttempt = {
+    status: "running",
+    live_state: "paused",
+    control_revision: 3,
+    deadline: null,
+    remaining_seconds: 93,
+    server_time: "2026-12-05T08:00:00Z",
+    blocked: false,
+    hand_raised_at: null,
+  };
+
+  it("keeps unsaved answers and flags while editing is disabled and restores them on resume", () => {
+    const current = attempt({
+      answers: { q: "Device draft" },
+      flags: ["q"],
+      questions: [{ id: "q", type: "essay", prompt: "Question", points: 1 }],
+    });
+    const paused = applyLiveState(current, live);
+    expect(canEditAttempt(paused, 30)).toBe(false);
+    const active = applyLiveState(paused, {
+      ...live, live_state: "running", control_revision: 4,
+      deadline: "2026-12-05T08:01:33Z",
+    });
+    expect(canEditAttempt(active, 30)).toBe(true);
+    expect(canEditAttempt(active, 6000)).toBe(false);
+    expect(active.answers).toEqual({ q: "Device draft" });
+    expect(active.flags).toEqual(["q"]);
+    expect(applyLiveState(active, live)).toBe(active);
+  });
+
+  it("holds the lobby and waits for actual questions even after the start signal", () => {
+    const waiting = attempt({ status: "waiting", questions: [] });
+    expect(canEditAttempt(waiting, 0)).toBe(false);
+    expect(canEditAttempt(applyLiveState(waiting, { ...live, live_state: "running" }), 0))
+      .toBe(false);
   });
 });

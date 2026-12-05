@@ -11,6 +11,10 @@
     handle @backend {
         header Cache-Control "no-store"
         reverse_proxy web:8000 {
+            # Retire pooled connections before Gunicorn’s 2-second keep-alive.
+            transport http {
+                keepalive 1s
+            }
             header_up X-Real-IP {remote_host}
         }
     }

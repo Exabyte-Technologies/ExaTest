@@ -20,6 +20,7 @@ export async function api<T>(
   path: string,
   body?: unknown,
   method?: string,
+  signal?: AbortSignal,
 ): Promise<T> {
   const token =
     document.cookie
@@ -30,6 +31,7 @@ export async function api<T>(
   const response = await fetch("/api/v1" + path, {
     method: method || (body === undefined ? "GET" : "POST"),
     credentials: "same-origin",
+    signal,
     headers: {
       ...(form ? {} : { "Content-Type": "application/json" }),
       "X-CSRFToken": decodeURIComponent(token),

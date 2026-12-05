@@ -1,4 +1,4 @@
-import type { Attempt } from "./types";
+import type { Attempt, LiveAttempt } from "./types";
 export function mergeAcknowledgement(
   current: Attempt,
   submitted: Attempt,
@@ -42,4 +42,15 @@ export function mergeDraftAcknowledgement<T extends { updated_at: string }>(
   return current === submitted
     ? server
     : { ...current, updated_at: server.updated_at };
+}
+
+export function applyLiveState(current: Attempt, live: LiveAttempt): Attempt {
+  if (live.control_revision < (current.control_revision || 0)) return current;
+  return { ...current, ...live, messages: live.messages ?? current.messages };
+}
+
+export function canEditAttempt(attempt: Attempt, contactAgeMs: number): boolean {
+  return attempt.status === "running" &&
+    (!attempt.live_state || attempt.live_state === "running") &&
+    attempt.questions.length > 0 && !attempt.blocked && contactAgeMs < 6000;
 }

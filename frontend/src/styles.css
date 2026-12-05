@@ -1587,3 +1587,65 @@ summary {
   .no-flex-gap .editor-foot > * + *,
   .no-flex-gap .release-bar > * + * { margin-left: 0; margin-top: var(--space-md); }
 }
+
+.proctor-panel {
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-card);
+  padding: var(--space-lg);
+  margin-bottom: var(--space-lg);
+}
+
+.proctor-panel h2 {
+  margin-top: 0;
+}
+
+.proctor-counts, .proctor-extension {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm) var(--space-lg);
+  margin: var(--space-md) 0;
+  align-items: center;
+}
+
+.proctor-extension input {
+  display: inline-block;
+  margin-left: var(--space-xs);
+  width: 6em;
+}
+
+.proctor-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: var(--space-lg);
+}
+
+.proctor-messages, .proctor-hands {
+  padding: 0;
+  list-style: none;
+}
+
+.proctor-messages {
+  max-height: 15rem;
+  overflow: auto;
+}
+
+.proctor-messages li {
+  background: var(--color-paper);
+  border-radius: var(--radius-input);
+  padding: var(--space-sm);
+  margin-bottom: var(--space-xs);
+  overflow-wrap: break-word;
+}
+
+.proctor-messages p {
+  margin-bottom: 0;
+  white-space: pre-wrap;
+}
+
+.student-assistance {
+  margin-bottom: var(--space-lg);
+}
+
+.student-assistance summary {
+  cursor: pointer;
+}

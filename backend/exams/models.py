@@ -104,6 +104,13 @@ class Delivery(models.Model):
     released = models.BooleanField(default=False)
     show_answers = models.BooleanField(default=False)
     closed = models.BooleanField(default=False)
+    start_mode = models.CharField(
+        max_length=12, default="independent",
+        choices=[("independent", "Independent"), ("unified", "Unified")],
+    )
+    unified_started_at = models.DateTimeField(null=True)
+    shared_deadline = models.DateTimeField(null=True)
+    class_paused_at = models.DateTimeField(null=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
 
@@ -138,7 +145,14 @@ class Attempt(models.Model):
     status = models.CharField(max_length=12, default="running")
     revision = models.PositiveIntegerField(default=0)
     started_at = models.DateTimeField(auto_now_add=True)
-    deadline = models.DateTimeField()
+    deadline = models.DateTimeField(null=True)
+    hard_close_at = models.DateTimeField(null=True)
+    accommodation_minutes = models.PositiveIntegerField(default=0)
+    individually_paused = models.BooleanField(default=False)
+    paused_time = models.DurationField(null=True)
+    control_revision = models.PositiveIntegerField(default=0)
+    hand_raised_at = models.DateTimeField(null=True)
+    last_contact = models.DateTimeField(null=True)
     last_seen = models.DateTimeField(auto_now=True)
     submitted_at = models.DateTimeField(null=True)
     blocked = models.BooleanField(default=False)
@@ -147,11 +161,28 @@ class Attempt(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["delivery", "student"],
-                condition=Q(status="running", student__isnull=False),
-                name="one_running_student_attempt",
+                condition=Q(status__in=("waiting", "running"), student__isnull=False),
+                name="one_active_student_attempt",
             )
         ]
         indexes = [models.Index(fields=["status", "deadline"])]
+
+
+class ProctorEvent(models.Model):
+    delivery = models.ForeignKey(Delivery, on_delete=models.CASCADE)
+    attempt = models.ForeignKey(Attempt, null=True, on_delete=models.CASCADE)
+    request_id = models.UUIDField()
+    kind = models.CharField(max_length=24)
+    payload = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["delivery", "request_id"], name="unique_proctor_request"
+            )
+        ]
+        indexes = [models.Index(fields=["delivery", "kind", "-id"])]
 
 
 class Media(models.Model):

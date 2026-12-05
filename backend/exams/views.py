@@ -35,7 +35,7 @@ from .models import (
     AuditEvent,
 )
 from .domain import validate_questions, public_questions, finish, validate_answers
-from . import seb
+from . import proctor, seb
 from .seb_schema import normalize_options, schema_data
 
 
@@ -154,6 +154,9 @@ def delivery_data(obj, private=False):
         "opens_at": obj.opens_at,
         "closes_at": obj.closes_at,
         "closed": obj.closed,
+        "start_mode": obj.start_mode,
+        "unified_started_at": obj.unified_started_at,
+        "class_paused": obj.class_paused_at is not None,
         "released": obj.released,
         "show_answers": obj.show_answers,
         "question_count": len(obj.version.payload["questions"]),
@@ -205,7 +208,7 @@ def attempt_data(obj, private=False):
         "instructions": obj.delivery.version.payload.get("description", ""),
         "total": sum(q["points"] for q in questions),
     }
-    if private or obj.delivery.released:
+    if private or (obj.status == "submitted" and obj.delivery.released):
         result["grades"] = obj.grades
         result["score"] = sum(g["score"] or 0 for g in obj.grades.values())
         result["grading_complete"] = bool(obj.grades) and all(
@@ -217,9 +220,14 @@ def attempt_data(obj, private=False):
             result["questions"] = [
                 {k: v for k, v in q.items() if k != "rubric"} for q in questions
             ]
+    result.update(proctor.live_state(obj, timezone.now()))
+    if not private and proctor.state(obj) in ("waiting", "paused", "not_started"):
+        result.update(questions=[], total=0)
     if private:
         result.update(
             {
+                "individually_paused": obj.individually_paused,
+                "last_contact": obj.last_contact,
                 "information": obj.information,
                 "student_id": obj.student_id,
                 "username": obj.student.username if obj.student else "Name entry",
@@ -597,6 +605,9 @@ def deliveries(request):
     if obj.archived:
         raise ValidationError("Restore the test before creating a delivery.")
     validate_questions(obj.questions, publish=True)
+    start_mode = data.get("start_mode", "independent")
+    if start_mode not in ("independent", "unified"):
+        raise ValidationError("Choose Independent start or Unified start.")
     mode = data.get("entry_mode", "both")
     if mode not in ("account", "name", "both"):
         raise ValidationError("Choose a valid entry mode.")
@@ -635,6 +646,7 @@ def deliveries(request):
             title=text(data.get("title", obj.title), "Delivery title"),
             roster=roster,
             entry_mode=mode,
+            start_mode=start_mode,
             fields=delivery_fields(data.get("fields", [])),
             seb_required=bool(data.get("seb_required", True)),
             seb_options=seb_options,
@@ -767,14 +779,8 @@ def config(request, code):
     owner = request.user.is_authenticated and request.user.pk == d.owner_id
     if not valid and not owner:
         raise PermissionDenied("Launch link expired. Reopen the test link.")
-    if not owner and (
-        d.closed
-        or d.opens_at
-        and timezone.now() < d.opens_at
-        or d.closes_at
-        and timezone.now() >= d.closes_at
-    ):
-        raise PermissionDenied("This delivery is not open.")
+    if not owner and d.opens_at and timezone.now() < d.opens_at:
+        raise PermissionDenied("This delivery is not open yet.")
     response = HttpResponse(seb.config_bytes(d), content_type="application/seb")
     response["Content-Disposition"] = 'attachment; filename="ExaTest.seb"'
     response["Cache-Control"] = "no-store"
@@ -785,14 +791,9 @@ def config(request, code):
 @permission_classes([AllowAny])
 def launch(request, code):
     d = get_object_or_404(Delivery, pk=code)
-    if (
-        d.closed
-        or d.opens_at
-        and timezone.now() < d.opens_at
-        or d.closes_at
-        and timezone.now() >= d.closes_at
-    ):
-        raise PermissionDenied("This delivery is not open.")
+    # A student may need a fresh launch file to recover an existing attempt.
+    if d.opens_at and timezone.now() < d.opens_at:
+        raise PermissionDenied("This delivery is not open yet.")
     if not seb.is_ready(d):
         raise PermissionDenied(
             "The teacher has not finished SEB setup for this delivery. Automatic mode needs a valid configuration; Strict mode also needs approved Browser Exam Keys."
@@ -843,12 +844,11 @@ def enter(request, code):
     # Serialize starts per delivery, protecting attempt limits and snapshot identity.
     with transaction.atomic():
         d = get_object_or_404(
-            Delivery.objects.select_for_update(of=("self",)).select_related(
+            Delivery.objects.select_for_update(of=("self",), no_key=True).select_related(
                 "version", "roster"
             ),
             pk=code,
         )
-        check_window(d)
         seb.verify(request, d)
         mode = request.data.get("mode")
         if mode not in ("account", "name") or d.entry_mode not in ("both", mode):
@@ -875,27 +875,28 @@ def enter(request, code):
             limit = allowance.max_attempts if allowance else d.max_attempts
             extra = allowance.extra_minutes if allowance else 0
         else:
-            first, last = text(request.data.get("first_name"), "First name", 100), text(
-                request.data.get("last_name"), "Last name", 100
-            )
-            if not request.session.session_key:
-                request.session.create()
-            previous = d.attempts.filter(
-                student=None, session_key=request.session.session_key
-            )
+            previous = d.attempts.none()
+            if request.session.session_key:
+                previous = d.attempts.filter(
+                    student=None, session_key=request.session.session_key
+                )
             limit, extra = d.max_attempts, 0
-        running = previous.filter(status="running").first()
-        if running and timezone.now() >= running.deadline:
-            finish(running)
-            running = None
+        running = previous.filter(status__in=proctor.ACTIVE).select_for_update().first()
         if running:
+            running.delivery = d
+            proctor.expire(running, timezone.now())
+        if running and running.status in proctor.ACTIVE:
             if running.blocked:
                 raise PermissionDenied(
                     "This attempt is blocked. Ask your teacher to unlock it."
                 )
             bind_session(request, running)
             return Response(attempt_data(running))
-        if previous.count() >= limit:
+        check_window(d)
+        if mode == "name":
+            first = text(request.data.get("first_name"), "First name", 100)
+            last = text(request.data.get("last_name"), "Last name", 100)
+        if previous.exclude(status="not_started").count() >= limit:
             raise PermissionDenied(
                 "Attempt limit reached. Ask your teacher for a retake."
             )
@@ -928,20 +929,33 @@ def enter(request, code):
                     raise ValidationError("Enter a valid date.")
             information[field["id"]] = value
         token = secrets.token_urlsafe(24)
-        deadline = timezone.now() + timedelta(minutes=d.duration_minutes + extra)
-        # An explicit accommodation may extend past the ordinary closing time.
-        if d.closes_at:
-            deadline = min(deadline, d.closes_at + timedelta(minutes=extra))
-        attempt = Attempt.objects.create(
+        now = timezone.now()
+        cutoff = d.closes_at + timedelta(minutes=extra) if d.closes_at else None
+        waiting = (
+            (d.start_mode == "unified" and not d.unified_started_at)
+            or d.class_paused_at is not None
+        )
+        if d.shared_deadline and d.shared_deadline <= (d.class_paused_at or now):
+            raise PermissionDenied("The shared exam time has ended.")
+        attempt = Attempt(
             delivery=d,
             student=student,
             first_name=first,
             last_name=last,
             information=information,
             recovery_hash=hashlib.sha256(token.encode()).hexdigest(),
-            deadline=deadline,
+            deadline=d.closes_at,
+            hard_close_at=cutoff,
+            accommodation_minutes=extra,
+            status="waiting",
             session_key="",
+            last_contact=now,
         )
+        if not waiting:
+            proctor.activate(attempt, now)
+            if d.start_mode == "independent":
+                attempt.control_revision = 0  # Compatibility with existing API clients.
+        attempt.save()
         bind_session(request, attempt)
         result = attempt_data(attempt)
         result["recovery_code"] = f"{attempt.pk}.{token}"
@@ -963,14 +977,14 @@ def recover(request, code):
             hashlib.sha256(parts[1].encode()).hexdigest(), a.recovery_hash
         ):
             raise PermissionDenied("Invalid recovery code.")
-        if a.status == "running":
+        a.delivery = d
+        proctor.expire(a, timezone.now())
+        if a.status in proctor.ACTIVE:
             seb.verify(request, d)
-        if a.blocked and a.status == "running":
+        if a.blocked and a.status in proctor.ACTIVE:
             raise PermissionDenied(
                 "This attempt is blocked. Ask your teacher to unlock it."
             )
-        if a.status == "running" and timezone.now() >= a.deadline:
-            finish(a)
         bind_session(request, a)
     return Response(attempt_data(a))
 
@@ -990,9 +1004,9 @@ def attempt_action(request, pk, action):
             or a.session_key != request.session.session_key
         ):
             raise PermissionDenied("Sign in again or recover this attempt.")
-        if a.status == "running" and timezone.now() >= a.deadline:
-            finish(a)
-        if a.status == "running":
+        now = timezone.now()
+        proctor.expire(a, now)
+        if a.status in proctor.ACTIVE:
             if a.blocked:
                 raise PermissionDenied(
                     "This attempt is blocked. Ask your teacher to unlock it."
@@ -1006,12 +1020,37 @@ def attempt_action(request, pk, action):
                 return Response(
                     {"detail": str(error.detail), "blocked": True}, status=403
                 )
+        if action in ("live", "assistance"):
+            if action == "assistance":
+                if a.status not in proctor.ACTIVE:
+                    raise ValidationError("This attempt has ended.")
+                student_assistance(a, request.data, now)
+            if a.status in proctor.ACTIVE and (
+                a.last_contact is None or now - a.last_contact >= timedelta(seconds=5)
+            ):
+                a.last_contact = now
+                a.save(update_fields=["last_contact"])
+            return Response({
+                **proctor.live_state(a, now),
+                "messages": proctor.messages(a.delivery, a),
+            })
         if action == "read":
             return Response(attempt_data(a))
         if action not in ("save", "submit"):
             raise NotFound()
+        if proctor.state(a) in ("paused", "waiting"):
+            return Response(
+                {"detail": "Wait for the proctor before answering.", **proctor.live_state(a, now)},
+                status=423,
+            )
         if a.status != "running":
             return Response(attempt_data(a), status=200 if action == "submit" else 409)
+        control_revision = request.data.get("control_revision", 0)
+        if type(control_revision) is not int or control_revision != a.control_revision:
+            return Response(
+                {"detail": "Exam controls changed. Refresh your exam status.", **proctor.live_state(a, now)},
+                status=423,
+            )
         if request.data.get("revision") != a.revision:
             return Response(
                 {
@@ -1032,6 +1071,7 @@ def attempt_action(request, pk, action):
             raise ValidationError("Invalid review flags.")
         a.flags = list(dict.fromkeys(flags))
         a.revision += 1
+        a.last_contact = now
         a.save()
         if action == "submit":
             finish(a)
@@ -1092,8 +1132,12 @@ def manage_attempt(request, pk):
         if "extra_minutes" in request.data:
             if a.status != "running":
                 raise ValidationError("Only running attempts can receive extra time.")
-            a.deadline += timedelta(
-                minutes=integer(request.data["extra_minutes"], 1, 1440, "Extra minutes")
+            now = timezone.now()
+            if a.deadline is not None and now >= a.deadline:
+                raise ValidationError("This attempt has already expired.")
+            proctor.extend(
+                a, integer(request.data["extra_minutes"], 1, 1440, "Extra minutes"),
+                now, individual=True,
             )
         if "grades" in request.data:
             if a.status != "submitted":
@@ -1215,8 +1259,8 @@ def media(request, pk):
         ).select_related("delivery__version")
         for a in attempts:
             if (
-                a.status == "running" and not a.blocked and a.deadline > timezone.now()
-            ) or a.delivery.released:
+                proctor.state(a) == "running" and not a.blocked and a.deadline > timezone.now()
+            ) or (a.status == "submitted" and a.delivery.released):
                 if any(
                     q.get("image") == f"/api/v1/media/{obj.pk}"
                     for q in a.delivery.version.payload["questions"]
@@ -1258,3 +1302,158 @@ def student_results(request, code):
         raise ValidationError("No submitted attempt was found for this account.")
     bind_session(request, a)
     return Response(attempt_data(a))
+
+
+def student_assistance(attempt, data, now):
+    action = data.get("action")
+    if action == "hand":
+        raised = data.get("raised")
+        if type(raised) is not bool:
+            raise ValidationError("Choose whether to raise your hand.")
+        if raised != (attempt.hand_raised_at is not None):
+            attempt.hand_raised_at = now if raised else None
+            attempt.save(update_fields=["hand_raised_at"])
+    elif action == "message":
+        proctor.remember(
+            attempt.delivery, attempt, identifier(data.get("request_id")),
+            "student_message", {"text": text(data.get("text"), "Message", 1000)},
+        )
+    else:
+        raise ValidationError("Unknown assistance action.")
+
+
+@api_view(["GET", "POST"])
+def proctor_controls(request, code):
+    user = teacher(request)
+    if request.method == "GET":
+        d = get_object_or_404(Delivery, pk=code, owner=user)
+        attempt_id = request.query_params.get("attempt")
+        selected = get_object_or_404(d.attempts, pk=identifier(attempt_id)) if attempt_id else None
+        now = timezone.now()
+        return Response({
+            "closed": d.closed,
+            "class_paused": d.class_paused_at is not None,
+            "unified_started_at": d.unified_started_at,
+            "server_time": now,
+            "attempts": [
+                {
+                    "id": a.pk, "first_name": a.first_name, "last_name": a.last_name,
+                    "live_state": proctor.state(a), "last_contact": a.last_contact,
+                    "hand_raised_at": a.hand_raised_at if a.status in proctor.ACTIVE else None,
+                    "individually_paused": a.individually_paused, "blocked": a.blocked,
+                }
+                for a in d.attempts.order_by("last_name", "started_at")
+            ],
+            "announcements": proctor.messages(d),
+            "conversation": proctor.messages(d, selected, broadcasts=False) if selected else [],
+            "conversation_attempt": selected.pk if selected else None,
+        })
+
+    with transaction.atomic():
+        d = get_object_or_404(Delivery.objects.select_for_update(no_key=True), pk=code, owner=user)
+        data = request.data
+        action = data.get("action")
+        if action not in (
+            "close_entry", "open_entry", "start", "pause_class", "resume_class",
+            "extend_class", "pause_student", "resume_student", "resolve_hand",
+            "announce", "teacher_message",
+        ):
+            raise ValidationError("Unknown proctor action.")
+        payload = {}
+        target = None
+        if action in ("pause_student", "resume_student", "resolve_hand", "teacher_message"):
+            target = get_object_or_404(
+                d.attempts.select_for_update(), pk=identifier(data.get("attempt_id"))
+            )
+            target.delivery = d
+        if action in ("announce", "teacher_message"):
+            payload["text"] = text(data.get("text"), "Message", 1000)
+        elif action == "extend_class":
+            payload["minutes"] = integer(data.get("minutes"), 1, 1440, "Extra minutes")
+        if not proctor.remember(d, target, identifier(data.get("request_id")), action, payload):
+            return Response({"ok": True})
+
+        if action in ("close_entry", "open_entry"):
+            d.closed = action == "close_entry"
+            d.save(update_fields=["closed"])
+        elif action in ("start", "pause_class", "resume_class", "extend_class"):
+            attempts = list(
+                d.attempts.filter(status__in=proctor.ACTIVE)
+                .select_for_update().order_by("pk")
+            )
+            update_class(d, action, attempts, payload)
+        elif target:
+            now = timezone.now()
+            proctor.expire(target, now)
+            if action == "resolve_hand":
+                target.hand_raised_at = None
+                target.save(update_fields=["hand_raised_at"])
+            elif action in ("pause_student", "resume_student"):
+                if target.status != "running":
+                    raise ValidationError("Only in-progress attempts can be paused or resumed.")
+                target.individually_paused = action == "pause_student"
+                proctor.transition(target, target.individually_paused or d.class_paused_at is not None, now)
+                target.save()
+            elif target.status not in proctor.ACTIVE:
+                raise ValidationError("This student’s attempt has ended.")
+        audit(user, f"proctor.{action}", target.pk if target else d.pk)
+    return Response({"ok": True})
+
+
+def update_class(delivery, action, attempts, payload):
+    now = timezone.now()
+    for attempt in attempts:
+        attempt.delivery = delivery
+        proctor.expire(attempt, now)
+
+    if action == "start":
+        if delivery.start_mode != "unified":
+            raise ValidationError("This delivery uses Independent start.")
+        if delivery.unified_started_at:
+            return
+        if (delivery.opens_at and now < delivery.opens_at) or (
+            delivery.closes_at and now >= delivery.closes_at
+        ) or not seb.is_ready(delivery):
+            raise ValidationError("The delivery must be open and ready to start.")
+        delivery.unified_started_at = now
+        delivery.shared_deadline = now + timedelta(minutes=delivery.duration_minutes)
+        delivery.closed = True
+    elif action == "pause_class":
+        if delivery.start_mode == "unified" and not delivery.unified_started_at:
+            raise ValidationError("Start the exam before pausing it.")
+        if delivery.class_paused_at:
+            return
+        delivery.class_paused_at = now
+    elif action == "resume_class":
+        if not delivery.class_paused_at:
+            return
+        if delivery.shared_deadline and delivery.shared_deadline > delivery.class_paused_at:
+            delivery.shared_deadline += now - delivery.class_paused_at
+        delivery.class_paused_at = None
+    else:
+        if not any(a.status == "running" for a in attempts):
+            raise ValidationError("There are no in-progress attempts to extend.")
+        if delivery.shared_deadline and delivery.shared_deadline > (delivery.class_paused_at or now):
+            delivery.shared_deadline += timedelta(minutes=payload["minutes"])
+
+    delivery.save(update_fields=["unified_started_at", "shared_deadline", "class_paused_at", "closed"])
+    changed = []
+    for attempt in attempts:
+        if attempt.status == "waiting" and action in ("start", "resume_class"):
+            proctor.activate(attempt, now)
+            proctor.expire(attempt, now)
+            if attempt.status == "submitted":
+                continue
+        elif attempt.status == "running":
+            if action == "extend_class":
+                proctor.extend(attempt, payload["minutes"], now)
+            else:
+                proctor.transition(
+                    attempt, attempt.individually_paused or delivery.class_paused_at is not None, now
+                )
+        else:
+            continue
+        changed.append(attempt)
+    Attempt.objects.bulk_update(changed, [
+        "status", "started_at", "deadline", "hard_close_at", "paused_time", "control_revision",
+    ], batch_size=100)

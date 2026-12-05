@@ -46,3 +46,9 @@ Website-configuration requirement mapping and outstanding native gates are recor
 The local restore drill reproduced all 18 model snapshots and protected media hashes, then verified recovery and submission through TLS with Secure cookies and anonymous-media rejection. The isolated HTTPS workload passed 200 students, 1,200 acknowledged saves and 200 submissions with p95 save latency 0.417 seconds and no errors. This uses a private CA explicitly trusted by the clients, not a public domain or a disabled certificate check.
 
 WebKit compatibility work adds a Safari 12/ES2018 build target, secure UUID and JSON-copy fallbacks, sRGB color and layout fallbacks, and reachable native request-header verification when JavaScript proofs are unavailable. These source/build checks do not prove native SEB kiosk enforcement. Safari UI automation expired before it supplied evidence, so no Safari visual pass is claimed.
+
+## Live proctoring acceptance
+
+In a local seeded installation, create a Unified start delivery and open Live progress and its test in separate teacher and student browser sessions. Check that the lobby displays no questions, the class starts together, and starting closes admission while existing students can recover. Switch between class and individual pauses, check the frozen timer and retained answers, and exercise class extensions, announcements, hand requests, and private replies. Repeat admission and pause checks under each SEB verification mode.
+
+Run `python3 tools/proctor_load_test.py http://localhost:8081 --students 200` against a seeded, disposable installation. The saved results include control detection latency, p95 autosave latency, acknowledgements and verified submissions. The test creates a disposable delivery and writes fictional attempts.

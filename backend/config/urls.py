@@ -24,6 +24,7 @@ urlpatterns = [
     path("api/v1/deliveries/<uuid:code>/recover", v.recover),
     path("api/v1/deliveries/<uuid:code>/results", v.student_results),
     path("api/v1/deliveries/<uuid:code>/monitor", v.monitor),
+    path("api/v1/deliveries/<uuid:code>/proctor", v.proctor_controls),
     path("api/v1/deliveries/<uuid:code>/export", v.export),
     path("api/v1/attempts/<uuid:pk>/manage", v.manage_attempt),
     path("api/v1/attempts/<uuid:pk>/<str:action>", v.attempt_action),
