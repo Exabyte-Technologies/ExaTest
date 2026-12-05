@@ -1,69 +1,165 @@
+
 name: exatest
+
 x-app: &app
   build:
     context: .
     target: app
-  env_file: .env
   environment:
+    DOMAIN: ${DOMAIN:?Required}
+    PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Required}
+    ALLOWED_HOSTS: ${ALLOWED_HOSTS:?Required}
+    SECRET_KEY: ${SECRET_KEY:?Required}
+
     POSTGRES_HOST: db
+    POSTGRES_PORT: "5432"
+    POSTGRES_DB: ${POSTGRES_DB:-exatest}
+    POSTGRES_USER: ${POSTGRES_USER:-exatest}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Required}
+
+    SMTP_HOST: ${SMTP_HOST:-smtp.resend.com}
+    SMTP_PORT: ${SMTP_PORT:-2587}
+    SMTP_USER: ${SMTP_USER:-resend}
+    SMTP_PASSWORD: ${SMTP_PASSWORD:?Required}
+    SMTP_TLS: ${SMTP_TLS:-1}
+    FROM_EMAIL: ${FROM_EMAIL:?Required}
+
     DEBUG: "0"
     TRUST_PROXY: "1"
+
   volumes:
     - media:/app/media
   restart: unless-stopped
+  networks:
+    - backend
+
 services:
   db:
     image: postgres:17-alpine
-    env_file: .env
+    container_name: exatest-db
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-exatest}
+      POSTGRES_USER: ${POSTGRES_USER:-exatest}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Required}
     volumes:
       - postgres:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
       interval: 5s
       timeout: 5s
       retries: 20
     restart: unless-stopped
+    networks:
+      - backend
+
   migrate:
     <<: *app
+    container_name: exatest-migrate
     command: ["python", "manage.py", "migrate", "--noinput"]
     restart: "no"
     depends_on:
       db:
         condition: service_healthy
+
   web:
     <<: *app
+    container_name: exatest-web
     depends_on:
       migrate:
         condition: service_completed_successfully
+    expose:
+      - "8000"
     healthcheck:
-      test: ["CMD", "python", "-c", "import os,urllib.request; r=urllib.request.Request('http://localhost:8000/api/v1/health',headers={'Host':os.environ['ALLOWED_HOSTS'].split(',')[0],'X-Forwarded-Proto':'https'}); urllib.request.urlopen(r,timeout=5)"]
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import os, urllib.request;
+          r=urllib.request.Request(
+          'http://localhost:8000/api/v1/health',
+          headers={
+          'Host':os.environ['ALLOWED_HOSTS'].split(',')[0],
+          'X-Forwarded-Proto':'https'});
+          urllib.request.urlopen(r,timeout=5)
       interval: 15s
       timeout: 10s
       retries: 5
+
   worker:
     <<: *app
+    container_name: exatest-worker
     command: ["python", "manage.py", "expire_attempts", "--loop"]
     depends_on:
       migrate:
         condition: service_completed_successfully
+
   proxy:
     build:
       context: .
       target: proxy
-    env_file: .env
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
-    volumes:
-      - caddy_data:/data
-      - caddy_config:/config
+    container_name: exatest-proxy
+    expose:
+      - "80"
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
     depends_on:
       web:
         condition: service_healthy
     restart: unless-stopped
+    networks:
+      - backend
+      - npm
+
 volumes:
   postgres:
   media:
-  caddy_data:
-  caddy_config:
+
+networks:
+  backend:
+    driver: bridge
+
+  npm:
+    external: true
+    name: npm
+
+configs:
+  caddyfile:
+    content: |
+      :80 {
+          encode zstd gzip
+
+          header {
+              X-Content-Type-Options nosniff
+              Referrer-Policy same-origin
+              Permissions-Policy "camera=(self), microphone=(self), geolocation=()"
+              Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'"
+              -Server
+          }
+
+          @backend path /api/* /admin/* /static/*
+
+          handle @backend {
+              header Cache-Control "no-store"
+              reverse_proxy web:8000 {
+                  header_up X-Forwarded-Proto {http.request.header.X-Forwarded-Proto}
+                  header_up X-Real-IP {http.request.header.X-Real-IP}
+              }
+          }
+
+          handle /assets/* {
+              root * /srv
+              header Cache-Control "public, max-age=31536000, immutable"
+              file_server
+          }
+
+          handle {
+              root * /srv
+              header Cache-Control "no-store"
+              try_files {path} /index.html
+              file_server
+          }
+      }
