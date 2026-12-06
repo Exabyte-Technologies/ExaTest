@@ -3,7 +3,10 @@ import { X, Search, Trash2, RefreshCw, ShieldCheck } from "lucide-react";
 import { api, ApiError } from "./api";
 import { newId } from "./compatibility";
 import { BusyOverlay } from "./BusyOverlay";
-import { RichContent } from "./EssayEditor";
+import { Link } from "react-router-dom";
+import { RecoveryDetails } from "./RecoveryTools";
+import { ExportPanel } from "./ExportPanel";
+import { questionNames } from "./types";
 import type { Attempt, Delivery } from "./types";
 import type { LiveStudent } from "./Proctor";
 
@@ -26,6 +29,8 @@ const actions = [
       ["force_submit", "Force submit saved answers"],
       ["unblock", "Allow SEB continuation"],
       ["retake", "Grant another attempt"],
+      ["reopen", "Unsubmit / reopen"],
+      ["release_result", "Release revised result"],
     ],
   ],
   [
@@ -120,6 +125,10 @@ export function StudentAttempts({
   return (
     <section className="student-attempts" aria-label="Student attempts">
       <div className="student-list-toolbar">
+        <ExportPanel
+          delivery={delivery.id}
+          attempts={selected.length ? selected : undefined}
+        />
         <label className="field">
           <Search size={17} /> Search student responses
           <input
@@ -326,6 +335,7 @@ function StudentActionDialog({
   const [tab, setTab] = useState("overview");
   const [action, setAction] = useState("pause");
   const [minutes, setMinutes] = useState(5);
+  const [reopenUntimed, setReopenUntimed] = useState(false);
   const [schedule, setSchedule] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -373,7 +383,8 @@ function StudentActionDialog({
     setBusy(true);
     setError("");
     const params = {
-      ...(["add_time", "remove_time", "set_timed"].includes(action)
+      ...(action === "reopen" ? { untimed: reopenUntimed } : {}),
+      ...(["add_time", "remove_time", "set_timed", "reopen"].includes(action)
         ? { minutes }
         : {}),
       ...(action === "release_saved" && schedule
@@ -439,6 +450,11 @@ function StudentActionDialog({
         aria-labelledby="student-actions-title"
         className="student-action-dialog"
         onKeyDown={(e) => {
+          if (
+            (e.target as HTMLElement).closest('[role="dialog"]') !==
+            panel.current
+          )
+            return;
           if (e.key === "Escape" && !busy) close();
           if (e.key === "Tab") {
             const nodes = Array.from(
@@ -507,223 +523,111 @@ function StudentActionDialog({
                   {current.first_name} {current.last_name}
                 </h3>
                 <div className="tabs student-detail-tabs">
-                  {[
-                    "overview",
-                    "responses",
-                    "annotations",
-                    "recovery",
-                    "activity",
-                  ].map((name) => (
-                    <button
-                      type="button"
-                      className={tab === name ? "selected" : ""}
-                      key={name}
-                      onClick={() => setTab(name)}
-                    >
-                      {name[0].toUpperCase() + name.slice(1)}
-                    </button>
-                  ))}
+                  {["overview", "responses", "recovery", "activity"].map(
+                    (name) => (
+                      <button
+                        type="button"
+                        className={tab === name ? "selected" : ""}
+                        key={name}
+                        onClick={() => setTab(name)}
+                      >
+                        {name[0].toUpperCase() + name.slice(1)}
+                      </button>
+                    ),
+                  )}
                 </div>
                 {loading && <p role="status">Loading student details…</p>}
                 {tab === "overview" && (
-                  <dl className="student-information">
-                    {[
-                      ["Status", status(current)],
-                      ["Attempt", current.id],
-                      [
-                        "Individual pause",
-                        current.individually_paused ? "On" : "Off",
-                      ],
-                      ["Class pause", delivery.class_paused ? "On" : "Off"],
-                      ["Review flags", String(current.flags.length)],
-                      [
-                        "Current marks",
-                        current.status === "submitted"
-                          ? `${current.score ?? "—"} / ${current.total}`
-                          : "Not submitted",
-                      ],
-                      [
-                        "Saved remaining time",
-                        current.remaining_seconds == null
-                          ? "Untimed or not saved"
-                          : `${Math.ceil(current.remaining_seconds / 60)} minutes`,
-                      ],
-                      ["Username", current.username || "Name entry"],
-                      ["Started", date(current.started_at)],
-                      ["Last answer save", date(current.last_seen)],
-                      [
-                        "Last contact",
-                        date(
-                          (current as Attempt & { last_contact?: string })
-                            .last_contact,
-                        ),
-                      ],
-                      ["Timing", current.timing_mode || "timed"],
-                      ["Deadline", date(current.deadline)],
-                      ["Saved for later", date(current.saved_at)],
-                      [
-                        "Device checkpoint",
-                        current.checkpoint_confirmed
-                          ? "Uploaded"
-                          : current.saved_at
-                            ? "Not confirmed; server-saved work retained"
-                            : "—",
-                      ],
-                      [
-                        "Resume available",
-                        current.resume_released
-                          ? date(current.resume_available_at)
-                          : "Teacher release required",
-                      ],
-                      ["Numeric code expires", date(current.resume_expires_at)],
-                      ...Object.entries(current.information || {}).map(
-                        ([id, value]) => [
-                          delivery.fields.find((f) => f.id === id)?.label || id,
-                          value,
-                        ],
-                      ),
-                    ].map(([label, value]) => (
-                      <div key={label}>
-                        <dt>{label}</dt>
-                        <dd>{value}</dd>
-                      </div>
-                    ))}
-                  </dl>
+                  <Overview attempt={current} delivery={delivery} />
                 )}
                 {tab === "responses" && (
-                  <>
-                    <p>{current.flags.length} questions flagged.</p>
-                    {current.status === "submitted" && (
-                      <button type="button" onClick={() => grade(current)}>
-                        Review & grade
-                      </button>
-                    )}
-                    {current.questions.map((q, i) => (
-                      <article key={q.id}>
-                        <h4>
-                          {i + 1}. {q.prompt}
-                        </h4>
-                        <RichContent
-                          document={current.essay_documents?.[q.id]}
-                          plain={
-                            Array.isArray(current.answers[q.id])
-                              ? (current.answers[q.id] as number[])
-                                  .map((n) => q.options?.[n])
-                                  .join("; ")
-                              : String(current.answers[q.id] || "")
-                          }
-                        />
-                      </article>
-                    ))}
-                  </>
-                )}
-                {tab === "annotations" && (
-                  <>
-                    {!Object.keys(current.annotations || {}).length && (
-                      <p>No student annotations.</p>
-                    )}
-                    {Object.entries(current.annotations || {}).map(
-                      ([id, note]) => (
-                        <article key={id}>
-                          <h4>
-                            {current.questions.find((q) => q.id === id)
-                              ?.prompt || "Question notes"}
-                          </h4>
-                          <p className="plain-response">
-                            {note.note || "No general note"}
-                          </p>
-                          <p>
-                            Eliminated options:{" "}
-                            {note.eliminated
-                              ?.map((i) => String.fromCharCode(65 + i))
-                              .join(", ") || "None"}
-                          </p>
-                          {note.highlights?.map((h) => {
-                            const q = current.questions.find(
-                              (q) => q.id === id,
-                            );
-                            const text =
-                              h.target === "prompt"
-                                ? q?.prompt
-                                : q?.options?.[Number(h.target.split(":")[1])];
-                            return (
-                              <div key={h.id}>
-                                <mark
-                                  className={"student-highlight " + h.color}
-                                >
-                                  {Array.from(text || "")
-                                    .slice(h.start, h.end)
-                                    .join("")}
-                                </mark>
-                                <p>{h.note}</p>
-                              </div>
-                            );
-                          })}
-                        </article>
-                      ),
-                    )}
-                  </>
+                  <section className="response-tab">
+                    <div className="response-summary">
+                      <strong>{current.questions.length} questions</strong>
+                      <span>{current.flags.length} student review flags</span>
+                      <span>
+                        {current.grading_complete
+                          ? "Grading complete"
+                          : "Grading pending"}
+                      </span>
+                    </div>
+                    <div className="uniform-actions">
+                      <Link
+                        className="button primary"
+                        target="_blank"
+                        rel="noopener"
+                        to={"/review/" + current.id + "?mode=student"}
+                      >
+                        View as student & mark
+                      </Link>
+                      <Link
+                        className="button"
+                        target="_blank"
+                        rel="noopener"
+                        to={"/review/" + current.id + "?mode=sheet"}
+                      >
+                        Open answer sheet & mark
+                      </Link>
+                    </div>
+                    <ExportPanel
+                      delivery={delivery.id}
+                      attempts={[current.id]}
+                    />
+                    <div className="response-card-list">
+                      {current.questions.map((q, i) => {
+                        const value = current.answers[q.id],
+                          answered = Array.isArray(value)
+                            ? !!value.length
+                            : !!String(value ?? "").trim();
+                        return (
+                          <article className="response-summary-card" key={q.id}>
+                            <span className="question-chip">{i + 1}</span>
+                            <div>
+                              <small>
+                                {questionNames[q.type]} · {q.points} points
+                              </small>
+                              <h4>{q.prompt}</h4>
+                              <p>
+                                {answered
+                                  ? (Array.isArray(value)
+                                      ? value
+                                          .map((n) => q.options?.[n])
+                                          .join("; ")
+                                      : String(value)
+                                    ).slice(0, 180)
+                                  : "No response"}
+                              </p>
+                            </div>
+                            <span
+                              className={
+                                "badge " +
+                                (answered ? "status-ready" : "status-waiting")
+                              }
+                            >
+                              {current.grades?.[q.id]?.score != null
+                                ? current.grades[q.id].score + " / " + q.points
+                                : answered
+                                  ? "Answered"
+                                  : "Unanswered"}
+                            </span>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  </section>
                 )}
                 {tab === "recovery" && (
-                  <>
+                  <section className="recovery-actions-card">
+                    <h4>Help this student return</h4>
                     <p>
-                      Recovery details are fetched on demand and access is
-                      recorded.
+                      Open codes or generate a one-use QR. Access is recorded.
                     </p>
-                    <div className="uniform-actions">
-                      {["code", "qr"].map((kind) => (
-                        <button
-                          type="button"
-                          key={kind}
-                          onClick={async () => {
-                            const id = active;
-                            try {
-                              const result = await api<typeof recovery>(
-                                "/attempts/" + id + "/recovery/" + kind,
-                                {},
-                              );
-                              if (selectedRef.current === id)
-                                setRecovery(result);
-                            } catch (err) {
-                              setError(
-                                err instanceof Error
-                                  ? err.message
-                                  : "Recovery unavailable.",
-                              );
-                            }
-                          }}
-                        >
-                          {kind === "code"
-                            ? "Show recovery codes"
-                            : "Generate recovery QR"}
-                        </button>
-                      ))}
-                    </div>
-                    {recovery?.recovery_code && (
-                      <>
-                        <h4>Long recovery code</h4>
-                        <code className="recovery-value">
-                          {recovery.recovery_code}
-                        </code>
-                      </>
-                    )}
-                    {recovery?.resume_code && (
-                      <>
-                        <h4>Six-digit resume code</h4>
-                        <code>{recovery.resume_code}</code>
-                      </>
-                    )}
-                    {recovery?.image && (
-                      <div>
-                        <img
-                          src={recovery.image}
-                          width={220}
-                          alt="One-time recovery QR"
-                        />
-                        <a href={recovery.url}>Open recovery link</a>
-                      </div>
-                    )}
-                  </>
+                    <RecoveryDetails attempt={current.id} />
+                    <ExportPanel
+                      delivery={delivery.id}
+                      attempts={[current.id]}
+                    />
+                  </section>
                 )}
                 {tab === "activity" && (
                   <ul>
@@ -739,6 +643,14 @@ function StudentActionDialog({
           </div>
         </div>
         <section className="student-command-panel">
+          {action === "reopen" && (
+            <p className="notice">
+              This preserves the submitted work in history, withdraws this
+              student's results, and saves the attempt for teacher release.
+              Assign remaining time. Previously seen answer keys cannot be
+              withdrawn from the student's memory.
+            </p>
+          )}
           <h3>Apply an action</h3>
           <div className="form-row">
             <label className="field">
@@ -763,7 +675,9 @@ function StudentActionDialog({
                 ))}
               </select>
             </label>
-            {["add_time", "remove_time", "set_timed"].includes(action) && (
+            {["add_time", "remove_time", "set_timed", "reopen"].includes(
+              action,
+            ) && (
               <label className="field">
                 Minutes
                 <input
@@ -776,6 +690,19 @@ function StudentActionDialog({
                     setConfirm(false);
                   }}
                 />
+              </label>
+            )}
+            {action === "reopen" && (
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={reopenUntimed}
+                  onChange={(e) => {
+                    setReopenUntimed(e.target.checked);
+                    setConfirm(false);
+                  }}
+                />
+                Reopen without a timed countdown
               </label>
             )}
             {action === "release_saved" && (
@@ -865,7 +792,10 @@ function StudentActionDialog({
               disabled={
                 busy ||
                 !eligible.length ||
-                (["add_time", "remove_time", "set_timed"].includes(action) &&
+                (["add_time", "remove_time", "set_timed", "reopen"].includes(
+                  action,
+                ) &&
+                  !(action === "reopen" && reopenUntimed) &&
                   (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440))
               }
               className={
@@ -894,6 +824,120 @@ function StudentActionDialog({
         </section>
         {busy && <BusyOverlay label="Applying student action…" />}
       </div>
+    </div>
+  );
+}
+
+function Overview({
+  attempt: a,
+  delivery: d,
+}: {
+  attempt: Attempt;
+  delivery: Delivery;
+}) {
+  const groups: [string, [string, string][]][] = [
+    [
+      "Student identity",
+      [
+        ["Name", a.first_name + " " + a.last_name],
+        ["Username", a.username || "Name entry"],
+        ...Object.entries(a.information || {}).map(
+          ([key, value]): [string, string] => [
+            d.fields.find((f) => f.id === key)?.label || key,
+            value,
+          ],
+        ),
+      ],
+    ],
+    [
+      "Exam status",
+      [
+        ["Status", status(a)],
+        [
+          "Marks",
+          a.status === "submitted"
+            ? `${a.score ?? "—"} / ${a.total}`
+            : "Not submitted",
+        ],
+        ["Grading", a.grading_complete ? "Complete" : "Pending"],
+        [
+          "Results",
+          a.results_withheld
+            ? "Revised results held"
+            : d.released
+              ? "Released"
+              : "Held",
+        ],
+        ["Submission", String(a.submission_version || 1)],
+        ["Review flags", String(a.flags.length)],
+      ],
+    ],
+    [
+      "Timing & continuation",
+      [
+        ["Timing mode", a.timing_mode || "timed"],
+        ["Deadline", date(a.deadline)],
+        [
+          "Saved time",
+          a.remaining_seconds == null
+            ? "No timed countdown"
+            : Math.ceil(a.remaining_seconds / 60) + " minutes",
+        ],
+        ["Individual pause", a.individually_paused ? "On" : "Off"],
+        ["Class pause", d.class_paused ? "On" : "Off"],
+        [
+          "Resume",
+          a.resume_released
+            ? date(a.resume_available_at)
+            : "Teacher release required",
+        ],
+      ],
+    ],
+    [
+      "Activity",
+      [
+        ["Started", date(a.started_at)],
+        ["Submitted", date(a.submitted_at)],
+        ["Last answer save", date(a.last_seen)],
+        ["Last contact", date(a.last_contact)],
+        ["Saved for later", date(a.saved_at)],
+        [
+          "Checkpoint",
+          a.checkpoint_confirmed
+            ? "Confirmed"
+            : a.saved_at
+              ? "Unconfirmed; server copy retained"
+              : "Not applicable",
+        ],
+      ],
+    ],
+  ];
+  return (
+    <div className="overview-cards">
+      {groups.map(([title, rows]) => (
+        <section key={title}>
+          <h4>{title}</h4>
+          <dl>
+            {rows.map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ))}
+      <details className="technical-details">
+        <summary>Technical details</summary>
+        <dl>
+          <dt>Attempt ID</dt>
+          <dd>{a.id}</dd>
+          <dt>Control revision</dt>
+          <dd>{a.control_revision || 0}</dd>
+          <dt>Short code expiry</dt>
+          <dd>{date(a.resume_expires_at)}</dd>
+        </dl>
+      </details>
     </div>
   );
 }

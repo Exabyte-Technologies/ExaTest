@@ -35,10 +35,10 @@ def commands(request, code):
     ids = sorted(set(str(identifier(value)) for value in ids))
     request_id = identifier(data.get("request_id"))
     action = data.get("action")
-    if action not in ("add_time", "remove_time", "pause", "resume", "force_submit", "save_later", "release_saved", "revoke_release", "replace_code", "set_untimed", "set_timed", "unblock", "retake", "trash", "restore"):
+    if action not in ("add_time", "remove_time", "pause", "resume", "force_submit", "save_later", "release_saved", "revoke_release", "replace_code", "set_untimed", "set_timed", "unblock", "retake", "trash", "restore", "reopen", "release_result"):
         raise ValidationError("Unknown student action.")
     params = data.get("params", {})
-    if not isinstance(params, dict) or set(params) - {"minutes", "available_at"}:
+    if not isinstance(params, dict) or set(params) - {"minutes", "available_at", "untimed"}:
         raise ValidationError("Invalid action options.")
     if not isinstance(data.get("expected", {}), dict):
         raise ValidationError("Expected revisions must be an object.")

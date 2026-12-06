@@ -8,12 +8,50 @@ import {
   sameAnswers,
 } from "./sync";
 import type { Attempt, LiveAttempt } from "./types";
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 function globals() {
   vi.stubGlobal("document", { cookie: "csrftoken=example-csrf" });
   return vi.fn();
 }
 describe("API transport", () => {
+  it("rejects malformed successful responses rather than confirming an action", async () => {
+    globals();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => {
+          throw new Error("HTML");
+        },
+      }),
+    );
+    await expect(api("/attempts/a/grading", {})).rejects.toMatchObject({
+      status: 502,
+    });
+  });
+  it("times out an unresponsive action so the loading overlay can clear", async () => {
+    globals();
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_url, options: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            options.signal!.addEventListener("abort", () =>
+              reject(new DOMException("Aborted", "AbortError")),
+            );
+          }),
+      ),
+    );
+    const result = api("/account", {}, "PATCH").catch((error) => error);
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(await result).toMatchObject({ status: 408 });
+    expect(vi.getTimerCount()).toBe(0);
+  });
   it("sends cookies and CSRF on anonymous entry", async () => {
     globals();
     const fetch = vi.fn().mockResolvedValue({
@@ -159,7 +197,9 @@ describe("live exam controls", () => {
     const paused = applyLiveState(current, live);
     expect(canEditAttempt(paused, 30)).toBe(false);
     const active = applyLiveState(paused, {
-      ...live, live_state: "running", control_revision: 4,
+      ...live,
+      live_state: "running",
+      control_revision: 4,
       deadline: "2026-12-05T08:01:33Z",
     });
     expect(canEditAttempt(active, 30)).toBe(true);
@@ -172,7 +212,11 @@ describe("live exam controls", () => {
   it("holds the lobby and waits for actual questions even after the start signal", () => {
     const waiting = attempt({ status: "waiting", questions: [] });
     expect(canEditAttempt(waiting, 0)).toBe(false);
-    expect(canEditAttempt(applyLiveState(waiting, { ...live, live_state: "running" }), 0))
-      .toBe(false);
+    expect(
+      canEditAttempt(
+        applyLiveState(waiting, { ...live, live_state: "running" }),
+        0,
+      ),
+    ).toBe(false);
   });
 });

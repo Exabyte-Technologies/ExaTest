@@ -105,3 +105,5 @@ The existing GPL-3.0 license is preserved. General Sans is bundled locally for r
 The canonical checkout is `~/Files/GitHub/ExaTest/`. Application source is released under the repository’s [GPL-3.0 license](LICENSE). Bundled font attribution and terms are in [FONT-LICENSE.txt](frontend/src/assets/FONT-LICENSE.txt). Runtime secrets, databases, backups, dependency directories and generated builds are excluded by `.gitignore`.
 
 The client targets the Windows, macOS and Apple mobile device families supported by SEB. See [compatibility and local testing](docs/COMPATIBILITY.md) for the current evidence and native acceptance limits.
+
+Teacher review, submission reopening, grading modes, reports, account settings, and credential exports are described in [Teacher review and reports](docs/TEACHER-REVIEW.md). Run the `export-worker` Compose service for PDF/ZIP exports and expiry cleanup.

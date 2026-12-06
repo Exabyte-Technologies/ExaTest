@@ -92,9 +92,11 @@ option(
     "Allow camera access",
     default=False,
     group="Media",
-    help="The operating system may also require camera permission.",
+    help="Enables recovery QR scanning where supported. Also maps to camera capture on modern macOS/iPad clients. Operating-system permission and HTTPS are required.",
     guided=True,
 )
+option("browserMediaCaptureCamera", "Modern Apple camera capture", default=False, group="Media", platforms=["macOS", "iOS/iPadOS"], help="Advanced override for modern Apple SEB clients; otherwise follows Allow camera access.")
+option("browserMediaCaptureMicrophone", "Modern Apple microphone capture", default=False, group="Media", platforms=["macOS", "iOS/iPadOS"], help="Advanced override; otherwise follows Allow microphone access.")
 option(
     "showTaskBar", "Show the SEB taskbar", default=True, group="Display", guided=True
 )

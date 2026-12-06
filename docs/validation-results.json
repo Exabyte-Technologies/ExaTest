@@ -1,15 +1,15 @@
 {
-  "date": "2026-12-05",
+  "date": "2026-12-06",
   "backend_tests": {
-    "passed": 112,
+    "passed": 133,
     "database": "PostgreSQL 17 in Docker",
     "migration_drift": "none",
-    "previous_sqlite_passed": 110,
-    "sqlite_tests": 112,
+    "previous_sqlite_passed": 131,
+    "sqlite_tests": 133,
     "sqlite_skipped_postgresql_concurrency": 2
   },
   "frontend_tests": {
-    "passed": 37,
+    "passed": 47,
     "production_build": "passed",
     "typescript": "passed",
     "syntax_target": "ES2018 and Safari 12"
@@ -46,10 +46,10 @@
   },
   "http_smoke": {
     "passed": true,
-    "delivery_id": "af4dbc8c-3c9b-4882-8ec2-0ddfa573624c",
-    "attempt_id": "e8529f77-8c5f-4361-8f1c-aacc3a99b296",
+    "delivery_id": "8bc9d14d-6b6c-426e-b76f-9681ab0c7917",
+    "attempt_id": "a0335269-5884-41d8-9130-2364193fe523",
     "question_types": 7,
-    "frontend_asset": "/assets/index-ZIA_w4BP.js",
+    "frontend_asset": "/assets/index-O6eDzfD_.js",
     "grade": 14.0,
     "total": 14.0
   },
@@ -58,13 +58,13 @@
     "proofs": "synthetic; native app not exercised",
     "modes": {
       "config": {
-        "delivery_id": "d27dc6e3-c462-4244-92eb-91aaaeeffc56",
-        "attempt_id": "fdae7019-b649-428f-a94c-947dfc3977fd",
+        "delivery_id": "d36520ce-5b9c-4d79-b1eb-6e0c7c86024b",
+        "attempt_id": "5929b096-2d34-4743-b106-86a7e61f4bf7",
         "passed": true
       },
       "strict": {
-        "delivery_id": "ca48cd35-22ba-4df1-95c7-521ff673137c",
-        "attempt_id": "b859b9b0-fb77-45b4-ab44-e6168ebde950",
+        "delivery_id": "4b4a1e97-096c-44a2-951c-813ecd3a91dc",
+        "attempt_id": "1efd01ec-ddea-4dd1-913a-8e6f4921561e",
         "passed": true
       }
     }
@@ -279,6 +279,113 @@
       "Native Windows/macOS/iPad SEB acceptance and physical QR scanning remain unverified.",
       "No SMTP infrastructure configured; real email delivery not exercised.",
       "Safari/iPad/Windows and native IME behavior require device testing; Chrome checks do not establish them."
+    ]
+  },
+  "student_access_teacher_review": {
+    "date": "2026-12-06",
+    "backend": {
+      "postgresql_tests": 133,
+      "passed": true,
+      "sqlite_tests": 133,
+      "sqlite_skipped": 2,
+      "migration_drift": false
+    },
+    "frontend": {
+      "tests": 47,
+      "passed": true,
+      "typescript_and_production_build": true,
+      "production_dependency_known_vulnerabilities": 0
+    },
+    "http_integration": {
+      "passed": true,
+      "delivery_id": "6fe29735-6978-44b3-a976-d5f8635619a0",
+      "attempt_ids": [
+        "d4be58c1-0bf6-4422-9cd8-76418034dd70",
+        "8d5d9998-6c45-4d5e-856f-4f0c44301650"
+      ],
+      "question_types": 7,
+      "reopen_history": true,
+      "exports": [
+        {
+          "label": "unicode-archive",
+          "bytes": 101706,
+          "path": "/tmp/exatest-review-final-files/unicode-archive.pdf",
+          "passed": true,
+          "pages": 6
+        },
+        {
+          "label": "anonymous-combined",
+          "bytes": 197567,
+          "path": "/tmp/exatest-review-final-files/anonymous-combined.pdf",
+          "passed": true,
+          "pages": 10
+        },
+        {
+          "label": "individual-reports",
+          "bytes": 156224,
+          "path": "/tmp/exatest-review-final-files/individual-reports.zip",
+          "passed": true,
+          "individual_pdfs": 2
+        },
+        {
+          "label": "scores",
+          "bytes": 219,
+          "path": "/tmp/exatest-review-final-files/scores.csv",
+          "passed": true
+        },
+        {
+          "label": "recovery-cards",
+          "bytes": 148604,
+          "path": "/tmp/exatest-review-final-files/recovery-cards.pdf",
+          "passed": true,
+          "pages": 2
+        }
+      ]
+    },
+    "adaptive_refresh_load": {
+      "students": 200,
+      "quiet_refreshes": 600,
+      "previous_quiet_refreshes": 3000,
+      "quiet_refresh_reduction": 0.8,
+      "acknowledged_saves": 1200,
+      "verified_submissions": 200,
+      "autosave_p95_seconds": 0.2704643750039395,
+      "max_control_detection_seconds": {
+        "start": 10.008433337992756,
+        "pause_class": 7.989233169995714,
+        "resume_class": 5.291910668980563
+      }
+    },
+    "combined_report_load": {
+      "passed": true,
+      "students": 200,
+      "pages": 600,
+      "bytes": 6465413,
+      "elapsed_seconds": 23.3583928339649,
+      "verified_report_headers": 200
+    },
+    "environment": "Isolated local Docker PostgreSQL 17, Caddy HTTP proxy, four Gunicorn workers with four threads; fictional accounts. Export worker uses bundled Chromium and fonts. Not public HTTPS or native SEB capacity.",
+    "browser": "Native Chrome UI on macOS, separate teacher/student local hostnames; desktop and 390px emulated viewport.",
+    "browser_verified": [
+      "Account settings structured name/email/password cards; credential changes covered by backend tests rather than entering new passwords through browser automation.",
+      "Student overview cards, bounded Responses list, nested recovery QR/code dialog with Escape focus handling, both new-tab review links.",
+      "Locked student-style review, saved score and feedback, pen marking, stacked answer sheet, student annotations, anonymous candidate labels and by-question grading.",
+      "Unsubmit with seven remaining minutes returns the same attempt to saved/locked and withholds revised results.",
+      "Teacher-generated QR image decoded and redeemed through the actual recovery form; locked saved state retained; neutral exit fallback reached.",
+      "Responsive 390px review card, wrapped marking controls, structured export dialog, live export progress and authenticated ready download link."
+    ],
+    "rendered_files": "Final worker produced and checked individual/archive, anonymous combined, ZIP and recovery PDFs. Poppler page inspection confirmed Unicode/CJK, owned diagram media, teacher ink/feedback, readable footers and page breaks. Private notes excluded; two individual PDFs verified in ZIP.",
+    "fixes_verified": [
+      "Production QR decoder has a pure-barcode fallback for generated QR images; server-declared public origin supports approved hostname aliases.",
+      "Private grading anchors are omitted from student results.",
+      "PDF renderer isolates browser event-loop work from database operations and uses a fresh page per report with explicit font readiness; all 200 report headers verified.",
+      "Export cleanup/expiry, cancellation/retry, stale worker lease recovery, grade revision conflicts, stable queue refresh and account/session permissions are covered by backend checks."
+    ],
+    "limitations": [
+      "No official native SEB app or Windows/iPad device available: native quit-link enforcement and QR forwarding remain unverified.",
+      "QR image upload/redeem was exercised; physical camera capture/permissions were not.",
+      "Local console email only; real SMTP verification and recovery email delivery not exercised.",
+      "Chrome mobile emulation is layout evidence, not native Safari/iPad or IME acceptance."
     ]
   }
 }

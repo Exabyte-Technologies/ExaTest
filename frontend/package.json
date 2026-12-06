@@ -9,6 +9,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@zxing/browser": "0.2.1",
     "idb-keyval": "6.3.0",
     "lucide-react": "0.468.0",
     "prosemirror-commands": "1.7.2",

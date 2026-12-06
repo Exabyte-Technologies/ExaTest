@@ -28,24 +28,45 @@ export async function api<T>(
       .find((v) => v.startsWith("csrftoken="))
       ?.split("=")[1] || "";
   const form = body instanceof FormData;
-  const response = await fetch("/api/v1" + path, {
-    method: method || (body === undefined ? "GET" : "POST"),
-    credentials: "same-origin",
-    signal,
-    headers: {
-      ...(form ? {} : { "Content-Type": "application/json" }),
-      "X-CSRFToken": decodeURIComponent(token),
-    },
-    body: body === undefined ? undefined : form ? body : JSON.stringify(body),
-  });
-  const json =
-    response.status === 204
-      ? {}
-      : await response.json().catch(() => ({
-          detail: "The server could not complete this request. Try again.",
-        }));
-  if (!response.ok) throw new ApiError(response.status, detail(json), json);
-  return json as T;
+  const timeout = signal ? undefined : new AbortController();
+  const timeoutId = timeout
+    ? globalThis.setTimeout(() => timeout.abort(), 30000)
+    : undefined;
+  try {
+    const response = await fetch("/api/v1" + path, {
+      method: method || (body === undefined ? "GET" : "POST"),
+      credentials: "same-origin",
+      signal: signal || timeout?.signal,
+      headers: {
+        ...(form ? {} : { "Content-Type": "application/json" }),
+        "X-CSRFToken": decodeURIComponent(token),
+      },
+      body: body === undefined ? undefined : form ? body : JSON.stringify(body),
+    });
+    let parsed = true;
+    const json =
+      response.status === 204
+        ? {}
+        : await response.json().catch((error) => {
+            if (signal?.aborted || timeout?.signal.aborted) throw error;
+            parsed = false;
+            return {
+              detail: "The server could not complete this request. Try again.",
+            };
+          });
+    if (!parsed && response.ok) throw new ApiError(502, detail(json));
+    if (!response.ok) throw new ApiError(response.status, detail(json), json);
+    return json as T;
+  } catch (error) {
+    if (timeout?.signal.aborted)
+      throw new ApiError(
+        408,
+        "The server did not respond in time. Your entries remain on this page. Refresh the status before retrying an action.",
+      );
+    throw error;
+  } finally {
+    if (timeoutId !== undefined) globalThis.clearTimeout(timeoutId);
+  }
 }
 export function downloadCSV(name: string, rows: (string | number)[][]) {
   const safe = (x: string | number) => {
@@ -86,6 +107,8 @@ export async function sebProof(deliveryId: string) {
   return {
     url: expected,
     ...(seb?.security?.configKey ? { configKey: seb.security.configKey } : {}),
-    ...(seb?.security?.browserExamKey ? { browserExamKey: seb.security.browserExamKey } : {}),
+    ...(seb?.security?.browserExamKey
+      ? { browserExamKey: seb.security.browserExamKey }
+      : {}),
   };
 }

@@ -8,6 +8,8 @@ class Teacher(AbstractUser):
     username = models.CharField(max_length=254, unique=True)
     email = models.EmailField(unique=True)
     verified = models.BooleanField(default=False)
+    pending_email = models.EmailField(blank=True)
+    email_change_generation = models.PositiveIntegerField(default=0)
 
 
 class Roster(models.Model):
@@ -153,6 +155,12 @@ class Attempt(models.Model):
     answers = models.JSONField(default=dict)
     flags = models.JSONField(default=list)
     grades = models.JSONField(default=dict)
+    submission_version = models.PositiveIntegerField(default=1)
+    grading_revision = models.PositiveIntegerField(default=0)
+    teacher_markings = models.JSONField(default=dict)
+    private_notes = models.JSONField(default=dict)
+    teacher_review_flags = models.JSONField(default=list)
+    results_withheld = models.BooleanField(default=False)
     essay_documents = models.JSONField(default=dict)
     annotations = models.JSONField(default=dict)
     timing_mode = models.CharField(max_length=10, default="timed")
@@ -194,6 +202,44 @@ class Attempt(models.Model):
             )
         ]
         indexes = [models.Index(fields=["status", "deadline"])]
+
+
+class SubmissionHistory(models.Model):
+    attempt = models.ForeignKey(Attempt, on_delete=models.CASCADE, related_name="history")
+    version = models.PositiveIntegerField()
+    snapshot = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["attempt", "version"], name="unique_submission_version")]
+
+
+class GradingSession(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.ForeignKey(Teacher, on_delete=models.CASCADE)
+    delivery = models.ForeignKey(Delivery, on_delete=models.CASCADE)
+    anonymous = models.BooleanField(default=False)
+    attempt_order = models.JSONField(default=list)
+    candidates = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class ExportJob(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.ForeignKey(Teacher, on_delete=models.CASCADE)
+    delivery = models.ForeignKey(Delivery, on_delete=models.CASCADE)
+    kind = models.CharField(max_length=12, default="reports")
+    format = models.CharField(max_length=12, default="combined")
+    status = models.CharField(max_length=12, default="queued")
+    snapshot = models.JSONField(default=list)
+    processed = models.PositiveIntegerField(default=0)
+    total = models.PositiveIntegerField(default=0)
+    file = models.FileField(upload_to="exports/", blank=True)
+    error = models.CharField(max_length=400, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    expires_at = models.DateTimeField()
+    cancel_requested = models.BooleanField(default=False)
 
 
 class ProctorEvent(models.Model):

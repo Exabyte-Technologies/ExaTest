@@ -67,6 +67,9 @@ def make_settings(delivery, options=None):
     values.update(DEFAULT_GUIDED)
     values.update(options["settings"])
     values.update(options["advanced"])
+    for modern, legacy in (("browserMediaCaptureCamera", "allowVideoCapture"), ("browserMediaCaptureMicrophone", "allowAudioCapture")):
+        if modern not in options["settings"] and modern not in options["advanced"]:
+            values[modern] = bool(values[legacy])
     values["URLFilterRules"] = (
         [
             {"active": True, "regex": False, "action": 0, "expression": url}

@@ -1,4 +1,15 @@
 import { StudentAttempts } from "./StudentAttempts";
+import { CredentialCards, RosterCredentialTools } from "./CredentialExport";
+import { AccountSettings, ConfirmEmailChange } from "./AccountSettings";
+import {
+  ExitExam,
+  RecoveryDetails,
+  RecoveryScanner,
+  SecretValue,
+} from "./RecoveryTools";
+import { GradingWorkspace, OpenGrading } from "./GradingWorkspace";
+import { TeacherReviewPage, ReadOnlyResponse } from "./TeacherReview";
+import { MarkingSurface } from "./MarkingSurface";
 import { EssayEditor, RichContent } from "./EssayEditor";
 import { BusyOverlay } from "./BusyOverlay";
 import {
@@ -368,6 +379,9 @@ function Shell() {
           </NavLink>
         </nav>
         <div className="account">
+          <Link className="icon" to="/account" aria-label="Account settings">
+            <Settings size={19} />
+          </Link>
           <span className="avatar">{user.name.slice(0, 1).toUpperCase()}</span>
           <span>
             {user.name}
@@ -396,6 +410,12 @@ function Shell() {
           <Route path="deliveries/new" element={<CreateDelivery />} />
           <Route path="deliveries/:id" element={<DeliveryMonitor />} />
           <Route path="help" element={<Help />} />
+          <Route
+            path="account"
+            element={<AccountSettings refresh={refresh} />}
+          />
+          <Route path="grading/:sessionId" element={<GradingWorkspace />} />
+          <Route path="review/:attemptId" element={<TeacherReviewPage />} />
           <Route
             path="*"
             element={
@@ -1819,6 +1839,9 @@ function RosterDetail() {
         title={data.title}
         description={`${data.count} students, reusable across shared teacher accounts`}
       />
+      {manage && (
+        <RosterCredentialTools roster={id!} students={data.students || []} />
+      )}
       <div className="toolbar">
         <div className="tabs">
           <button
@@ -1891,69 +1914,17 @@ function RosterDetail() {
             </details>
           )}
           {credentials.length > 0 && (
-            <section className="credential-panel">
-              <h2>Save these student logins</h2>
-              <p>
-                Passwords are shown only now. Keep this export somewhere
-                private.
-              </p>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Student</th>
-                    <th>Username</th>
-                    <th>Password</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {credentials.map((c) => (
-                    <tr key={c.id}>
-                      <td>
-                        {c.first_name} {c.last_name}
-                      </td>
-                      <td>
-                        <code>{c.username}</code>
-                      </td>
-                      <td>
-                        <code>{c.password}</code>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <div className="actions">
-                <button
-                  type="button"
-                  className="primary"
-                  onClick={() =>
-                    downloadCSV("student-logins.csv", [
-                      ["First name", "Last name", "Username", "Password"],
-                      ...credentials.map((c) => [
-                        c.first_name,
-                        c.last_name,
-                        c.username,
-                        c.password,
-                      ]),
-                    ])
-                  }
-                >
-                  <Download size={16} />
-                  Export logins
-                </button>
-                <button type="button" onClick={() => setCredentials([])}>
-                  I’ve saved them
-                </button>
-              </div>
-            </section>
+            <CredentialCards
+              rows={credentials.map((c) => ({
+                ...c,
+                username: c.username,
+                password: c.password,
+              }))}
+              close={() => setCredentials([])}
+            />
           )}
           {single && (
-            <Notice kind="info">
-              New password for <strong>{single.username}</strong>:{" "}
-              <code>{single.password}</code>{" "}
-              <button type="button" onClick={() => setSingle(null)}>
-                Dismiss
-              </button>
-            </Notice>
+            <CredentialCards rows={[single]} close={() => setSingle(null)} />
           )}
           {data.students?.length ? (
             <table>
@@ -2525,7 +2496,7 @@ function DeliveryMonitor() {
       </div>
       <PageHeader
         title={d.title}
-        description={`Test version ${d.version}, ${d.question_count} questions, ${d.timing_mode === "untimed" ? "Untimed" : d.duration_minutes + " min"}utes`}
+        description={`Test version ${d.version}, ${d.question_count} questions, ${d.timing_mode === "untimed" ? "Untimed" : d.duration_minutes + " minutes"}`}
       >
         <a className="button" href={"/api/v1/deliveries/" + id + "/export"}>
           <Download size={16} />
@@ -2536,6 +2507,7 @@ function DeliveryMonitor() {
           Student entry page
         </Link>
       </PageHeader>
+      <OpenGrading delivery={d.id} />
       {err && <Notice>{err}</Notice>}
       {supervisor && (
         <section className="credential-panel">
@@ -3055,7 +3027,10 @@ function Join() {
       .catch((e) => setErr(errorText(e)));
   }, [d, id]);
   return (
-    <StudentFrame title={d?.title}>
+    <StudentFrame
+      title={d?.title}
+      tools={id ? <ExitExam delivery={id} /> : undefined}
+    >
       <section className="student-entry">
         <div className="entry-symbol">
           <ShieldCheck size={30} />
@@ -3072,8 +3047,7 @@ function Join() {
                 {d.question_count} questions,{" "}
                 {d.timing_mode === "untimed"
                   ? "Untimed"
-                  : d.duration_minutes + " min"}
-                utes
+                  : d.duration_minutes + " minutes"}
               </p>
               <dl className="details-list">
                 <div>
@@ -3095,14 +3069,7 @@ function Join() {
                   </dd>
                 </div>
               </dl>
-              {ticket && (
-                <p>
-                  Recovery ticket{" "}
-                  <code className="recovery-value">{ticket}</code>
-                  Keep this one-time ticket if your SEB client asks you to
-                  recover manually.
-                </p>
-              )}
+              {ticket && <SecretValue title="Recovery ticket" value={ticket} />}
               {d.seb_required ? (
                 <>
                   <p>
@@ -3265,7 +3232,10 @@ function StudentEntry() {
       <ExamRunner key={attempt.id} initial={attempt} onUpdate={setAttempt} />
     );
   return (
-    <StudentFrame title={d?.title}>
+    <StudentFrame
+      title={d?.title}
+      tools={id ? <ExitExam delivery={id} /> : undefined}
+    >
       <section className="student-entry">
         <div className="entry-symbol">
           {recovering ? (
@@ -3320,6 +3290,28 @@ function StudentEntry() {
                     accept(a);
                   }}
                 >
+                  <RecoveryScanner
+                    delivery={id!}
+                    accept={async (scanned) => {
+                      const proof = await sebProof(id!);
+                      const result =
+                        scanned.kind === "ticket"
+                          ? await api<Attempt>(
+                              "/deliveries/" + id + "/redeem",
+                              { ticket: scanned.value, seb: proof },
+                            )
+                          : /^\d{6}$/.test(scanned.value)
+                            ? await api<Attempt>(
+                                "/deliveries/" + id + "/resume-code",
+                                { code: scanned.value, seb: proof },
+                              )
+                            : await api<Attempt>(
+                                "/deliveries/" + id + "/recover",
+                                { recovery_code: scanned.value, seb: proof },
+                              );
+                      accept(result);
+                    }}
+                  />
                   <Field label="Recovery code, six-digit resume code or one-time ticket">
                     <textarea
                       rows={3}
@@ -3446,8 +3438,8 @@ function StudentEntry() {
                         You have{" "}
                         {d.timing_mode === "untimed"
                           ? "Untimed"
-                          : d.duration_minutes + " min"}
-                        utes.{" "}
+                          : d.duration_minutes + " minutes"}
+                        .{" "}
                         {d.start_mode === "unified"
                           ? "Your proctor starts the exam for everyone."
                           : "Your timer starts when your attempt is created."}{" "}
@@ -3486,7 +3478,10 @@ function StudentResults() {
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   if (attempt) return <Receipt initial={attempt} resultsOnly />;
   return (
-    <StudentFrame title={d?.title}>
+    <StudentFrame
+      title={d?.title}
+      tools={id ? <ExitExam delivery={id} /> : undefined}
+    >
       <section className="student-entry">
         <h1>View submitted results</h1>
         <p>
@@ -3551,13 +3546,34 @@ function StudentResults() {
               </Field>
             </>
           ) : (
-            <Field label="Recovery code">
-              <textarea
-                value={code}
-                onChange={(e) => setCode(e.target.value.trim())}
-                required
+            <>
+              <RecoveryScanner
+                delivery={id!}
+                accept={async (scanned) => {
+                  const result =
+                    scanned.kind === "ticket"
+                      ? await api<Attempt>("/deliveries/" + id + "/redeem", {
+                          ticket: scanned.value,
+                          results_only: true,
+                        })
+                      : await api<Attempt>("/deliveries/" + id + "/recover", {
+                          recovery_code: scanned.value,
+                        });
+                  if (result.status !== "submitted")
+                    throw new Error(
+                      "This attempt is still in progress. Rejoin through the test entry page.",
+                    );
+                  setAttempt(result);
+                }}
               />
-            </Field>
+              <Field label="Recovery code">
+                <textarea
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.trim())}
+                  required
+                />
+              </Field>
+            </>
           )}
         </AsyncForm>
       </section>
@@ -4096,17 +4112,7 @@ function ExamRunner({
           {a.remaining_seconds != null && (
             <p>{Math.ceil(a.remaining_seconds / 60)} minutes saved</p>
           )}
-          <h2>Reentry codes</h2>
-          <code className="recovery-value">{a.recovery_code}</code>
-          {a.resume_code && (
-            <p>
-              Six-digit resume code: <strong>{a.resume_code}</strong>
-            </p>
-          )}
-          <p>
-            The short code works for 30 minutes after release. You can also use
-            your long recovery code or your assigned sign-in credentials.
-          </p>
+          <RecoveryDetails attempt={a.id} />
           {err && <Notice>{err}</Notice>}
           {liveError && <Notice>{liveError}</Notice>}
           <div className="uniform-actions">
@@ -4125,9 +4131,7 @@ function ExamRunner({
             >
               Resume test
             </button>
-            <a className="button" href={"/exam-exit/" + a.delivery_id}>
-              Quit
-            </a>
+            <ExitExam delivery={a.delivery_id} label="Quit" />
           </div>
           {resumingSaved && <BusyOverlay label="Restoring your saved test…" />}
         </section>
@@ -4220,6 +4224,9 @@ function ExamRunner({
         }
       >
         {!a.blocked && assistance}
+        {!disconnected && a.status === "waiting" && (
+          <ExitExam delivery={a.delivery_id} />
+        )}
         <section className="student-entry" aria-labelledby="hold-title">
           <h1 id="hold-title" aria-live="polite">
             {heading}
@@ -4227,9 +4234,7 @@ function ExamRunner({
           {a.status === "not_started" ? (
             <>
               <p>No attempt was counted.</p>
-              <a className="button" href={"/exam-exit/" + a.delivery_id}>
-                Exit exam
-              </a>
+              <ExitExam delivery={a.delivery_id} />
             </>
           ) : (
             <>
@@ -4649,6 +4654,24 @@ function Receipt({
   const [a, setA] = useState(initial);
   const [error, setError] = useState("");
   const [unsent, setUnsent] = useState<Pending | null>(null);
+  const [checking, setChecking] = useState(false);
+  async function refreshSubmission() {
+    setChecking(true);
+    try {
+      setA(await api("/attempts/" + a.id + "/read", {}));
+      setError("");
+    } catch (error) {
+      setA((old) => ({
+        ...old,
+        released: false,
+        grades: undefined,
+        teacher_markings: undefined,
+      }));
+      setError(errorText(error));
+    } finally {
+      setChecking(false);
+    }
+  }
   useEffect(() => {
     const key = "exatest-pending-" + initial.id;
     void get<Pending>(key)
@@ -4662,6 +4685,27 @@ function Receipt({
         ),
       );
   }, [initial.id]);
+  if (a.status !== "submitted")
+    return (
+      <StudentFrame title={a.title}>
+        <section className="receipt">
+          <h1>Your submission was reopened</h1>
+          <p>
+            Your previous submission is preserved. Return to the exam entry page
+            to check your teacher's resumption instructions.
+          </p>
+          <div className="uniform-actions">
+            <Link className="button primary" to={"/join/" + a.delivery_id}>
+              Return to your test
+            </Link>
+            {a.status === "saved" && <RecoveryDetails attempt={a.id} />}
+            {["saved", "waiting", "not_started"].includes(a.status) && (
+              <ExitExam delivery={a.delivery_id} />
+            )}
+          </div>
+        </section>
+      </StudentFrame>
+    );
   return (
     <StudentFrame title={a.title}>
       <section className="receipt">
@@ -4727,16 +4771,36 @@ function Receipt({
                   {a.grades?.[q.id]?.score ?? "Awaiting grading"} / {q.points}
                 </p>
                 {a.grades?.[q.id]?.feedback && <p>{a.grades[q.id].feedback}</p>}
-                <RichContent
-                  document={a.essay_documents?.[q.id]}
-                  plain={
-                    Array.isArray(a.answers[q.id])
-                      ? (a.answers[q.id] as number[])
-                          .map((n) => q.options?.[n])
-                          .join("; ")
-                      : String(a.answers[q.id] || "")
+                <MarkingSurface
+                  value={
+                    a.teacher_markings?.[q.id] || { anchor: "", strokes: [] }
                   }
-                />
+                  change={() => {}}
+                  enabled={false}
+                >
+                  <ReadOnlyResponse attempt={a} question={q} correct />
+                </MarkingSurface>
+                {!!a.teacher_markings?.[q.id]?.highlights?.length && (
+                  <section className="teacher-text-notes">
+                    <h4>Teacher highlights & comments</h4>
+                    {a.teacher_markings[q.id].highlights!.map((h) => (
+                      <div className="annotation-note" key={h.id}>
+                        <mark className={"student-highlight " + h.color}>
+                          {Array.from(
+                            Array.isArray(a.answers[q.id])
+                              ? (a.answers[q.id] as number[])
+                                  .map((n) => q.options?.[n])
+                                  .join("; ")
+                              : String(a.answers[q.id] || ""),
+                          )
+                            .slice(h.start, h.end)
+                            .join("")}
+                        </mark>
+                        <p>{h.note}</p>
+                      </div>
+                    ))}
+                  </section>
+                )}
                 {q.correct && (
                   <p>
                     Correct answer:{" "}
@@ -4756,18 +4820,21 @@ function Receipt({
           </Notice>
         )}
         <div className="uniform-actions">
+          {!resultsOnly && (
+            <button
+              type="button"
+              disabled={checking}
+              onClick={() => void refreshSubmission()}
+            >
+              {checking ? "Checking…" : "Check submission status"}
+            </button>
+          )}
           {resultsOnly ? (
             <>
               <button
                 type="button"
-                onClick={async () => {
-                  try {
-                    setA(await api("/attempts/" + a.id + "/read", {}));
-                    setError("");
-                  } catch (error) {
-                    setError(errorText(error));
-                  }
-                }}
+                disabled={checking}
+                onClick={() => void refreshSubmission()}
               >
                 Check for released results
               </button>
@@ -4791,9 +4858,7 @@ function Receipt({
               Start another attempt
             </Link>
           )}
-          <a className="button primary" href={"/exam-exit/" + a.delivery_id}>
-            Finish & exit
-          </a>
+          <ExitExam delivery={a.delivery_id} label="Finish & exit" />
         </div>
       </section>
     </StudentFrame>
@@ -4846,10 +4911,11 @@ function ExamExit() {
     <StudentFrame>
       <section className="receipt">
         <Check size={34} />
-        <h1>You’re finished.</h1>
+        <h1>You can close this window</h1>
         <p>
-          You can close this window. To view results later, reopen your test
-          link and use your recovery code.
+          To return to your test or view released results, reopen your teacher’s
+          test link and sign in or use your recovery code. Exiting does not
+          submit unfinished work.
         </p>
       </section>
     </StudentFrame>
@@ -4920,6 +4986,7 @@ function App() {
           element={user ? <Navigate to="/" /> : <AuthPage />}
         />
         <Route path="/verify" element={<Verify />} />
+        <Route path="/account/verify-email" element={<ConfirmEmailChange />} />
         <Route path="/reset" element={<AuthPage />} />
         <Route path="/join/:id" element={<Join />} />
         <Route

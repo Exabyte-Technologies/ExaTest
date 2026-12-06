@@ -147,6 +147,7 @@ def roster_data(obj, user, full=False):
 
 def delivery_data(obj, private=False):
     result = {
+        "public_origin": settings.PUBLIC_ORIGIN,
         "id": obj.pk,
         "title": obj.title,
         "entry_mode": obj.entry_mode,
@@ -210,13 +211,19 @@ def attempt_data(obj, private=False):
         "annotations": obj.annotations,
         "flags": obj.flags,
         "questions": public_questions(questions),
-        "released": obj.delivery.released,
+        "released": obj.delivery.released and not obj.results_withheld,
+        "submission_version": obj.submission_version,
+        "grading_revision": obj.grading_revision,
         "server_time": timezone.now(),
         "instructions": obj.delivery.version.payload.get("description", ""),
         "total": sum(q["points"] for q in questions),
     }
-    if private or (obj.status == "submitted" and obj.delivery.released):
+    if private or (obj.status == "submitted" and obj.delivery.released and not obj.results_withheld):
         result["grades"] = obj.grades
+        # Grading anchors hash private question definitions; students need geometry only.
+        result["teacher_markings"] = obj.teacher_markings if private else {
+            key: {**value, "anchor": ""} for key, value in obj.teacher_markings.items()
+        }
         result["score"] = sum(g["score"] or 0 for g in obj.grades.values())
         result["grading_complete"] = bool(obj.grades) and all(
             g["score"] is not None for g in obj.grades.values()
@@ -238,7 +245,10 @@ def attempt_data(obj, private=False):
         result.update(
             {
                 "deleted_at": obj.deleted_at,
-                "eligible_actions": {action: lifecycle.eligibility(obj, action) for action in ("add_time", "remove_time", "pause", "resume", "force_submit", "save_later", "release_saved", "revoke_release", "replace_code", "set_untimed", "set_timed", "unblock", "retake", "trash", "restore")},
+                "eligible_actions": {action: lifecycle.eligibility(obj, action) for action in ("add_time", "remove_time", "pause", "resume", "force_submit", "save_later", "release_saved", "revoke_release", "replace_code", "set_untimed", "set_timed", "unblock", "retake", "trash", "restore", "reopen", "release_result")},
+                "results_withheld": obj.results_withheld,
+                "private_notes": obj.private_notes,
+                "teacher_review_flags": obj.teacher_review_flags,
                 "individually_paused": obj.individually_paused,
                 "last_contact": obj.last_contact,
                 "information": obj.information,
@@ -1234,6 +1244,8 @@ def manage_attempt(request, pk):
         if "grades" in request.data:
             if a.status != "submitted":
                 raise ValidationError("Only submitted attempts can be graded.")
+            if "grading_revision" in request.data and request.data["grading_revision"] != a.grading_revision:
+                return Response({"detail": "Grades changed in another tab. Refresh before saving."}, status=409)
             data = request.data["grades"]
             if not isinstance(data, dict):
                 raise ValidationError("Invalid grades.")
@@ -1254,6 +1266,7 @@ def manage_attempt(request, pk):
                     "score": score,
                     "feedback": str(value.get("feedback", ""))[:10000],
                 }
+            a.grading_revision += 1
         a.save()
         audit(user, "attempt.manage", a.pk)
     return Response(attempt_data(a, True))
@@ -1351,8 +1364,8 @@ def media(request, pk):
         ).select_related("delivery__version")
         for a in attempts:
             if (
-                proctor.state(a) == "running" and not a.blocked and a.deadline > timezone.now()
-            ) or (a.status == "submitted" and a.delivery.released):
+                proctor.state(a) == "running" and not a.blocked and (a.deadline is None or a.deadline > timezone.now())
+            ) or (a.status == "submitted" and a.delivery.released and not a.results_withheld):
                 if any(
                     q.get("image") == f"/api/v1/media/{obj.pk}"
                     for q in a.delivery.version.payload["questions"]
@@ -1665,6 +1678,8 @@ def redeem_ticket(request, code):
             raise PermissionDenied("This recovery link has expired or was already used. Ask your teacher for a fresh QR.")
         a = Attempt.objects.select_for_update(of=("self",)).select_related("delivery__version").get(pk=ticket.attempt_id)
         proctor.expire(a, timezone.now())
+        if request.data.get("results_only") is True and a.status != "submitted":
+            raise PermissionDenied("This attempt is in progress. Open the exam entry link to rejoin.")
         if a.deleted_at:
             raise PermissionDenied("This attempt is unavailable.")
         if a.status in lifecycle.NONTERMINAL:

@@ -13,6 +13,8 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
+          "react-vendor": ["react", "react-dom", "react-router-dom"],
+          "qr-engine": ["@zxing/browser", "@zxing/library"],
           "essay-engine": [
             "prosemirror-model",
             "prosemirror-state",

@@ -5,7 +5,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError, PermissionDenied
-from .models import Attempt, Allowance
+from .models import Attempt, Allowance, SubmissionHistory, RecoveryTicket
 from . import proctor
 from .domain import finish
 
@@ -110,6 +110,10 @@ def eligibility(a, action):
         return None if action == "restore" else "This attempt is in Trash."
     if action == "restore":
         return "This attempt is not in Trash."
+    if action == "reopen":
+        return None if a.status == "submitted" else "Only submitted attempts can be reopened."
+    if action == "release_result":
+        return None if a.status == "submitted" else "Only submitted results can be released."
     if action in ("trash", "retake", "unblock"):
         return None
     if action in ("release_saved", "revoke_release", "replace_code"):
@@ -139,7 +143,44 @@ def operate(a, action, params, now):
         minutes = params.get("minutes")
         if type(minutes) is not int or not 1 <= minutes <= 1440:
             raise ValidationError("Minutes must be a whole number from 1 to 1,440.")
-    if action == "save_later":
+    if action == "reopen":
+        if a.student_id and Attempt.objects.filter(delivery=a.delivery, student=a.student, status__in=NONTERMINAL).exclude(pk=a.pk).exists():
+            return "Another active attempt exists for this student. End it before reopening."
+        untimed = params.get("untimed", False)
+        if type(untimed) is not bool:
+            raise ValidationError("Untimed must be true or false.")
+        minutes = params.get("minutes")
+        if not untimed and (type(minutes) is not int or not 1 <= minutes <= 1440):
+            raise ValidationError("Assign 1 to 1,440 remaining minutes or choose untimed.")
+        from .review_views import submission_snapshot
+        SubmissionHistory.objects.create(attempt=a, version=a.submission_version, snapshot=submission_snapshot(a))
+        a.submission_version += 1
+        a.grading_revision += 1
+        a.grades = {}
+        a.teacher_markings = {}
+        a.private_notes = {}
+        a.teacher_review_flags = []
+        a.results_withheld = True
+        a.submitted_at = None
+        a.status = "saved"
+        a.saved_at = now
+        a.saved_from_phase = "running"
+        a.saved_remaining = None if untimed else timedelta(minutes=minutes)
+        a.timing_mode = "untimed" if untimed else "timed"
+        a.deadline = a.paused_at = a.paused_time = a.checkpoint_due_at = None
+        a.individually_paused = False
+        a.checkpoint_confirmed = True
+        a.resume_released = False
+        a.resume_available_at = a.resume_expires_at = None
+        a.hand_raised_at = None
+        a.revision += 1
+        issue_code(a)
+        RecoveryTicket.objects.filter(attempt=a, consumed_at__isnull=True).update(consumed_at=now)
+    elif action == "release_result":
+        if not a.grades or any(g.get("score") is None for g in a.grades.values()):
+            return "Complete grading before releasing revised results."
+        a.results_withheld = False
+    elif action == "save_later":
         request_checkpoint(a, now)
     elif action in ("pause", "resume"):
         a.individually_paused = action == "pause"

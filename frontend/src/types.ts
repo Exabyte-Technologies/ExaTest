@@ -56,6 +56,7 @@ export type InfoField = {
   options?: string[];
 };
 export type Delivery = {
+  public_origin?: string;
   seb_verification_mode?: "config" | "strict";
   seb_options?: import("./SebSettings").SebOptions;
   seb_config_revision?: number;
@@ -147,6 +148,24 @@ export type Annotation = {
   highlights?: Highlight[];
   eliminated?: number[];
 };
+export type DrawingStroke = {
+  id: string;
+  tool: "pen" | "highlighter" | "rectangle" | "ellipse" | "arrow";
+  color: "red" | "yellow" | "green" | "blue" | "pink" | "black";
+  width: number;
+  points: [number, number][];
+};
+export type TeacherMarking = {
+  anchor: string;
+  strokes: DrawingStroke[];
+  highlights?: {
+    id: string;
+    start: number;
+    end: number;
+    color: string;
+    note?: string;
+  }[];
+};
 export type Attempt = Partial<LiveAttempt> & {
   instructions?: string;
   id: string;
@@ -168,6 +187,17 @@ export type Attempt = Partial<LiveAttempt> & {
   total: number;
   score?: number;
   grades?: Record<string, Grade>;
+  submission_version?: number;
+  grading_revision?: number;
+  teacher_markings?: Record<string, TeacherMarking>;
+  private_notes?: Record<string, string>;
+  teacher_review_flags?: string[];
+  results_withheld?: boolean;
+  response_anchors?: Record<string, string>;
+  history_versions?: number[];
+  historical?: boolean;
+  anonymous?: boolean;
+  candidate?: string;
   grading_complete?: boolean;
   server_time: string;
   recovery_code?: string;

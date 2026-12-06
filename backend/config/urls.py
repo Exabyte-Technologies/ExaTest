@@ -2,12 +2,26 @@ from django.contrib import admin
 from django.urls import path
 from exams import views as v
 from exams import attempt_views as av
+from exams import account_views as account
+from exams import review_views as review
+from exams import export_views as exports
 
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/v1/health", v.health),
     path("api/v1/session", v.session),
     path("api/v1/auth/<str:action>", v.auth),
+    path("api/v1/account", account.account),
+    path("api/v1/account/confirm-email", account.confirm_email),
+    path("api/v1/rosters/<int:pk>/reset-batch", account.reset_batch),
+    path("api/v1/deliveries/<uuid:code>/exit", review.exit_exam),
+    path("api/v1/deliveries/<uuid:code>/grading-sessions", review.create_session),
+    path("api/v1/grading-sessions/<uuid:pk>", review.grading_session),
+    path("api/v1/attempts/<uuid:pk>/review", review.review),
+    path("api/v1/attempts/<uuid:pk>/grading", review.grade),
+    path("api/v1/deliveries/<uuid:code>/exports", exports.create),
+    path("api/v1/exports/<uuid:pk>", exports.detail),
+    path("api/v1/exports/<uuid:pk>/download", exports.download),
     path("api/v1/tests", v.tests),
     path("api/v1/tests/<int:pk>", v.test_detail),
     path("api/v1/<str:kind>/<int:pk>/shares", v.share),

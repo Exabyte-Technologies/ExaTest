@@ -129,3 +129,26 @@ Command actions: `add_time`, `remove_time`, `pause`, `resume`, `set_timed`, `set
 Essay documents are permitted only for essay questions; the server derives their plain answer text. Approved nodes are document, paragraph, heading, lists/list items, block quote, text and line break, with limited marks/alignment. Highlight targets are `prompt` or `option:{index}`; ranges use Unicode code points, colors are yellow/green/blue/pink, and notes are limited to 10,000 characters. Eliminations are independent of answer choices. Owner review includes annotations, while objective grading ignores them.
 
 Saved student reads include their long recovery code and current short code. Routine teacher roster/monitor responses continue to omit recovery codes. The owner can retrieve them through the existing audited recovery action. Existing SEB checks remain required on checkpoint, numeric recovery and resumption.
+
+## Teacher account, review, grading, and exports
+
+| Endpoint | Contract |
+| --- | --- |
+| `GET /account` | Verified teacher's name, current email and pending email; no credential hashes. |
+| `PATCH /account` | `action: name` with `name`; `password` with `current_password`, `password`, `confirmation`; `email` with `current_password`, `email`; or `cancel_email` with `current_password`. |
+| `POST /account/confirm-email` | One-use signed `token`, expires in 24 hours; atomically changes email and login identity. |
+| `POST /rosters/{id}/reset-batch` | Roster manager; 1–200 `student_ids`, `confirm_shared_reset: true`; replaces shared-account passwords and returns one-time plaintext `credentials` with `Cache-Control: no-store`. |
+| `POST /deliveries/{id}/exit` | Student session plus SEB proof when required; returns the configured quit URL only when no bound attempt is running/paused/saving. |
+| `GET /attempts/{id}/review` | Delivery owner; optional grading `session` and archived `version`; complete locked responses, answer keys, student annotations, grading metadata and response anchors. Does not bind a student session. |
+| `PATCH /attempts/{id}/grading` | Delivery owner; submitted/current version only; requires exact `submission_version` and `grading_revision`. Accepts per-question `grades`, `teacher_markings`, `private_notes` and `teacher_review_flags`; stale writes return 409. |
+| `POST /deliveries/{id}/grading-sessions` | Creates named or `anonymous: true` grading context with stable candidate labels/order. |
+| `GET/PATCH /grading-sessions/{id}` | Owner session metadata/queues; PATCH `anonymous` changes identity mode; `refresh: true` appends new attempts while preserving candidate labels/order. Review/export requests carry its ID to preserve anonymous presentation. |
+| `GET/POST /deliveries/{id}/exports` | GET lists the latest 20 unexpired jobs without snapshots; an anonymous `session` filters identifying exports. POST accepts `kind: reports|recovery`, `format: individual|combined|zip|csv`, optional selected `attempt_ids` (omit for all), grading `session`, single archived `version`, IANA `timezone`, and `include_qr` for recovery PDF cards. Returns 202 with job metadata. |
+| `GET/POST /exports/{id}` | Owner job state/progress; POST `action: cancel|retry`. Files and snapshots expire after one hour. |
+| `GET /exports/{id}/download` | Owner-only, ready and unexpired; private no-store file response. |
+
+Attempt commands additionally accept `reopen` with `minutes: 1..1440` or `untimed: true`, and `release_result`. Reopen archives an immutable submission snapshot, increments `submission_version`, clears current grades/teacher markings, and returns the same attempt to saved/locked state. `results_withheld` prevents revised results appearing through a previously released delivery until explicitly released again after grading. Existing answers and student annotations remain intact. Active-account conflicts are refused per selected attempt.
+
+Teacher markings are question-ID maps containing an exact server `anchor`, `strokes`, and optional text `highlights`. A stroke has an ID, `tool: pen|highlighter|rectangle|ellipse|arrow`, a supported color, normalized width, and normalized `[x,y]` points. Bounds, size, allowed keys and geometry are validated; arbitrary SVG/HTML is not accepted. Anchors bind to immutable question content, answers, rich documents and submission version. Student reads include teacher markings only after result release, with private anchors blanked; they never include private notes or history snapshots.
+
+QR redemption additionally accepts `results_only: true`; this rejects unsubmitted attempts before consuming the ticket or binding a session. Camera scanning performs decoding locally and submits the same ticket/code APIs as manual recovery. It accepts only the current delivery at the current or server-declared public origin.

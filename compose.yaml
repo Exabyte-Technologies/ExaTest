@@ -96,6 +96,17 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  export-worker:
+    <<: *app
+    container_name: exatest-export-worker
+    build:
+      context: .
+      target: export-worker
+    command: ["python", "manage.py", "process_exports", "--loop"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   proxy:
     build:
       context: .
