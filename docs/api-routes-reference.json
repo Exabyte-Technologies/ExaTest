@@ -1,0 +1,292 @@
+[
+  {
+    "route": "/api/v1/inbox",
+    "methods": [
+      "GET",
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/inbox/<int:pk>",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "route": "/api/v1/invitations/<uuid:pk>/decision",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/deliveries/<uuid:pk>/shares",
+    "methods": [
+      "DELETE",
+      "GET",
+      "PATCH",
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/health",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "route": "/api/v1/session",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "route": "/api/v1/auth/<str:action>",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/account",
+    "methods": [
+      "GET",
+      "PATCH"
+    ]
+  },
+  {
+    "route": "/api/v1/account/confirm-email",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/rosters/<int:pk>/reset-batch",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/deliveries/<uuid:code>/exit",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/deliveries/<uuid:code>/grading-sessions",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/grading-sessions/<uuid:pk>",
+    "methods": [
+      "GET",
+      "PATCH"
+    ]
+  },
+  {
+    "route": "/api/v1/attempts/<uuid:pk>/review",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "route": "/api/v1/attempts/<uuid:pk>/grading",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "route": "/api/v1/deliveries/<uuid:code>/exports",
+    "methods": [
+      "GET",
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/exports/<uuid:pk>",
+    "methods": [
+      "GET",
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/exports/<uuid:pk>/download",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "route": "/api/v1/tests",
+    "methods": [
+      "GET",
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/tests/<int:pk>",
+    "methods": [
+      "GET",
+      "PATCH",
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/<str:kind>/<int:pk>/shares",
+    "methods": [
+      "DELETE",
+      "GET",
+      "PATCH",
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/tests/<int:pk>/media",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/rosters",
+    "methods": [
+      "GET",
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/rosters/<int:pk>",
+    "methods": [
+      "GET",
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/rosters/<int:pk>/students/<uuid:student_id>/reset",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/seb/settings-schema",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "route": "/api/v1/deliveries",
+    "methods": [
+      "GET",
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/deliveries/<uuid:code>",
+    "methods": [
+      "GET",
+      "PATCH"
+    ]
+  },
+  {
+    "route": "/api/v1/deliveries/<uuid:code>/config",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "route": "/api/v1/deliveries/<uuid:code>/launch",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/deliveries/<uuid:code>/verify",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/deliveries/<uuid:code>/enter",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/deliveries/<uuid:code>/recover",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/deliveries/<uuid:code>/redeem",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/deliveries/<uuid:code>/results",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/deliveries/<uuid:code>/monitor",
+    "methods": [
+      "GET",
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/deliveries/<uuid:code>/proctor",
+    "methods": [
+      "GET",
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/deliveries/<uuid:code>/commands",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/deliveries/<uuid:code>/resume-code",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/attempts/<uuid:pk>/information",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "route": "/api/v1/deliveries/<uuid:code>/export",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "route": "/api/v1/attempts/<uuid:pk>/manage",
+    "methods": [
+      "PATCH"
+    ]
+  },
+  {
+    "route": "/api/v1/attempts/<uuid:pk>/recovery/<str:action>",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/attempts/<uuid:pk>/<str:action>",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/media/<uuid:pk>",
+    "methods": [
+      "GET"
+    ]
+  }
+]

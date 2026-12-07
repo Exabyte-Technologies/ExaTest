@@ -117,26 +117,20 @@ export function StudentDeviceIndicators({
         <Clock3 size={15} />
         <time dateTime={date.toISOString()}>{time}</time>
       </span>
-      <span
-        className={batterySeverity(state) ? "battery-low" : ""}
-        title={
-          state.level === null
-            ? "Battery status unavailable in this browser"
-            : state.charging
-              ? "Battery charging"
-              : "Battery discharging"
-        }
-        aria-label={
-          state.level === null
-            ? "Battery status unavailable"
-            : state.level +
-              " percent battery" +
-              (state.charging ? ", charging" : "")
-        }
-      >
-        <Icon size={17} />
-        {state.level === null ? "—" : state.level + "%"}
-      </span>
+      {state.level !== null && state.charging !== null && (
+        <span
+          className={batterySeverity(state) ? "battery-low" : ""}
+          title={state.charging ? "Battery charging" : "Battery discharging"}
+          aria-label={
+            state.level +
+            " percent battery" +
+            (state.charging ? ", charging" : "")
+          }
+        >
+          <Icon size={17} />
+          {state.level}%
+        </span>
+      )}
     </div>
   );
 }

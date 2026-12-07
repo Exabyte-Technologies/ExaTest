@@ -30,15 +30,28 @@ const broadcast = (count: number) =>
 export function InboxButton() {
   const { pathname } = useLocation(),
     [count, setCount] = useState(0);
+  const lastFetched = useRef(0),
+    fetching = useRef(false);
   useEffect(() => {
     const loop = createRefreshLoop({
       run: async () => {
-        setCount((await api<{ unread: number }>("/inbox?summary=1")).unread);
+        if (fetching.current || Date.now() - lastFetched.current < 60000)
+          return;
+        fetching.current = true;
+        try {
+          setCount((await api<{ unread: number }>("/inbox?summary=1")).unread);
+          lastFetched.current = Date.now();
+        } finally {
+          fetching.current = false;
+        }
       },
       interval: () => 60000,
       active: () => !document.hidden && !pathname.endsWith("/inbox"),
     });
-    const changed = (e: Event) => setCount((e as CustomEvent<number>).detail),
+    const changed = (e: Event) => {
+        setCount((e as CustomEvent<number>).detail);
+        lastFetched.current = Date.now();
+      },
       visible = () => {
         if (!document.hidden) loop.wake();
       };

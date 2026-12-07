@@ -183,6 +183,12 @@ class SharingInboxTests(TestCase):
         invitation = self.invite(
             ["view_progress", "pause_class"], self.peer_client, self.third.email
         )
+        pending_rows = self.peer_client.get(self.base + "/shares").data["shares"]
+        pending_row = next(
+            row for row in pending_rows if row["teacher__email"] == self.third.email
+        )
+        self.assertEqual(pending_row["invitation"]["id"], invitation["id"])
+        self.assertTrue(pending_row["can_manage"])
         self.assertEqual(self.accept(invitation, self.third_client).status_code, 200)
         result = self.post(
             self.peer_client,
@@ -462,6 +468,80 @@ class SharingInboxTests(TestCase):
             .status_code,
             403,
         )
+
+    def test_connection_checkpoint_and_progress_notifications_are_grouped(self):
+        self.grant(["receive_alerts", "grade_work"])
+        self.attempt.last_contact = timezone.now() - timedelta(minutes=3)
+        self.attempt.save()
+        notifications.scan()
+        notifications.scan()
+        self.assertEqual(
+            Notification.objects.filter(
+                recipient=self.peer, title="Student connection needs attention"
+            ).count(),
+            1,
+        )
+        self.attempt.status = "saved"
+        self.attempt.saved_at = timezone.now()
+        self.attempt.save()
+        notifications.scan()
+        self.assertTrue(
+            Notification.objects.filter(
+                recipient=self.peer, title="Unconfirmed saved work"
+            ).exists()
+        )
+        self.attempt.status = "submitted"
+        self.attempt.save()
+        # A deleted attempt must not suppress the current class milestone.
+        Attempt.objects.create(
+            delivery=self.delivery,
+            first_name="Trashed",
+            last_name="Fixture",
+            status="running",
+            deleted_at=timezone.now(),
+            recovery_hash="",
+            session_key="",
+        )
+        notifications.scan()
+        rows = Notification.objects.filter(recipient=self.peer)
+        self.assertEqual(rows.filter(title="All current attempts submitted").count(), 1)
+        progress = rows.get(title="Grading progress")
+        self.assertIn(
+            "1 of 1 attempts submitted; 1 submissions need grading", progress.body
+        )
+        progress.read_at = timezone.now()
+        progress.save()
+        notifications.scan()
+        progress.refresh_from_db()
+        self.assertIsNotNone(progress.read_at)
+        self.attempt.grades = {"q": {"score": 2}}
+        self.attempt.save()
+        notifications.scan()
+        progress.refresh_from_db()
+        self.assertIsNone(progress.read_at)
+        self.assertIn("0 submissions need grading", progress.body)
+
+    def test_help_retry_does_not_reopen_read_notification(self):
+        self.grant(["assist_students"])
+        path = f"/api/v1/attempts/{self.attempt.pk}/assistance"
+        body = {
+            "action": "message",
+            "text": "Please help",
+            "request_id": str(uuid.uuid4()),
+        }
+        self.assertEqual(self.post(self.guest, path, body).status_code, 200)
+        row = Notification.objects.get(
+            recipient=self.peer, title="A student needs assistance"
+        )
+        row.read_at = timezone.now()
+        row.save()
+        self.assertEqual(self.post(self.guest, path, body).status_code, 200)
+        row.refresh_from_db()
+        self.assertIsNotNone(row.read_at)
+        body["request_id"] = str(uuid.uuid4())
+        self.assertEqual(self.post(self.guest, path, body).status_code, 200)
+        row.refresh_from_db()
+        self.assertIsNone(row.read_at)
 
     def test_revoked_export_permission_denies_existing_download_and_worker(self):
         from .reporting import process_job, Cancelled

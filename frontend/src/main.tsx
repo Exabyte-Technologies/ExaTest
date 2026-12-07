@@ -1,3 +1,5 @@
+import { PublicHome } from "./PublicHome";
+import { ExamTimer } from "./ExamTimer";
 import {
   useStudentDevice,
   StudentDeviceIndicators,
@@ -88,8 +90,6 @@ import {
   GripVertical,
   ClipboardCheck,
   TriangleAlert,
-  Eye,
-  EyeOff,
 } from "lucide-react";
 import { get, set, del } from "idb-keyval";
 import { api, ApiError, downloadCSV, sebProof } from "./api";
@@ -2874,77 +2874,15 @@ function DeliveryMonitor() {
 }
 function Help() {
   return (
-    <>
-      <PageHeader
-        title="A smooth start to test day"
-        description="Set up once, practise together, then deliver with confidence."
-      />
-      <div className="help-grid">
-        <section>
-          <ShieldCheck size={28} />
-          <h2>Safe Exam Browser</h2>
-          <ol>
-            <li>Ask students to install SEB from its official website.</li>
-            <li>Create a delivery with SEB required.</li>
-            <li>
-              Configure the exam on this website. Automatic verification
-              generates its Config Key without manual entry; Strict mode also
-              requires approved Browser Exam Keys.
-            </li>
-            <li>
-              Test the link on Windows, macOS, and iOS/iPadOS before using it
-              with your class.
-            </li>
-            <li>Keep your supervisor password available during the exam.</li>
-          </ol>
-          <a
-            href="https://safeexambrowser.org/download_en.html"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Official SEB downloads <ExternalLink size={15} />
-          </a>
-          <p>
-            The operating system may ask students to confirm opening SEB. If
-            automatic launch is blocked, use the launch button or download the
-            configuration file.
-          </p>
-        </section>
-        <section>
-          <Users size={28} />
-          <h2>Student identity</h2>
-          <p>
-            Account entry uses the roster assigned to a delivery. Share roster
-            access with another teacher to reuse the same accounts.
-          </p>
-          <p>
-            Name entry always requires a first and last name. Optional fields
-            are configured by the teacher. Names are self-reported and do not
-            establish identity.
-          </p>
-          <p>
-            Save generated passwords immediately. Teachers with manage access
-            can reset passwords, but cannot retrieve old ones.
-          </p>
-          <h2>Recovery and grading</h2>
-          <p>
-            Recovery codes are available after submission. Your proctor can move
-            an attempt to another session, closing access from the previous
-            session.
-          </p>
-          <p>
-            Brief interruptions preserve pending answers on the device. Only
-            acknowledged saves count as saved. The server controls deadlines and
-            does not accept late answers.
-          </p>
-          <p>
-            Objective questions are marked automatically. Short answers and
-            essays remain provisional until marked. Release results from the
-            delivery monitor.
-          </p>
-        </section>
-      </div>
-    </>
+    <section className="docs-help">
+      <header>
+        <h1>Documentation</h1>
+        <a className="button" href="/docs/" target="_blank" rel="noreferrer">
+          Open documentation in a new tab
+        </a>
+      </header>
+      <iframe title="ExaTest documentation" src="/docs/" />
+    </section>
   );
 }
 function StudentFrame({
@@ -4312,48 +4250,12 @@ function ExamRunner({
           />
           <LineReader />
           {a.deadline && (a.timing_mode !== "untimed" || mandatoryTimer) ? (
-            <>
-              <span
-                className={"timer " + (mandatoryTimer ? "urgent" : "")}
-                aria-live={mandatoryTimer ? "polite" : "off"}
-              >
-                {!timerHidden || mandatoryTimer ? (
-                  <>
-                    <Clock size={18} />
-                    {Math.floor(remaining / 60)}:
-                    {String(remaining % 60).padStart(2, "0")}
-                  </>
-                ) : (
-                  "Time hidden"
-                )}
-              </span>
-              <button
-                type="button"
-                className="icon timer-visibility"
-                aria-label={
-                  mandatoryTimer
-                    ? "Time must stay visible during the final warning"
-                    : timerHidden
-                      ? "Show time"
-                      : "Hide time"
-                }
-                title={
-                  mandatoryTimer
-                    ? "Time must stay visible during the final warning"
-                    : timerHidden
-                      ? "Show time"
-                      : "Hide time"
-                }
-                disabled={mandatoryTimer}
-                onClick={() => setTimerHidden((v) => !v)}
-              >
-                {timerHidden && !mandatoryTimer ? (
-                  <EyeOff size={18} />
-                ) : (
-                  <Eye size={18} />
-                )}
-              </button>
-            </>
+            <ExamTimer
+              seconds={remaining}
+              hidden={timerHidden}
+              mandatory={mandatoryTimer}
+              toggle={() => setTimerHidden((v) => !v)}
+            />
           ) : (
             <span className="badge">Untimed</span>
           )}
@@ -4996,6 +4898,7 @@ function App() {
   return (
     <Session.Provider value={{ user, refresh }}>
       <Routes>
+        <Route path="/" element={user ? <Shell /> : <PublicHome />} />
         <Route
           path="/login"
           element={user ? <Navigate to="/" /> : <AuthPage />}

@@ -1,1 +1,34 @@
-{"project":"ExaTest","existing":"README.md:1, LICENSE:1; no application or design system","preserved":["name","GPL-3.0"],"introduced":["React app screens","Coral tokens","self-hosted fonts"],"material":"Teacher tests, student attempts and clearly labelled example records; no photos or invented metrics","audience":"Teachers and students","use":"Create, deliver and grade tests","tone":"Utilitarian and calm","scope":"app"}
+{
+  "project": "ExaTest",
+  "existing": "README.md:1, LICENSE:1; no application or design system",
+  "preserved": [
+    "name",
+    "GPL-3.0"
+  ],
+  "introduced": [
+    "React app screens",
+    "Coral tokens",
+    "self-hosted fonts"
+  ],
+  "material": "Teacher tests, student attempts and clearly labelled example records; no photos or invented metrics",
+  "audience": "Teachers and students",
+  "use": "Create, deliver and grade tests",
+  "tone": "Utilitarian and calm",
+  "scope": "app",
+  "public_tour": {
+    "preserved": [
+      "frontend/src/tokens.css:1 (Coral palette/spacing)",
+      "frontend/src/styles.css:12 (self-hosted General Sans)",
+      "frontend/src/main.tsx (book brand and teacher workspace)"
+    ],
+    "introduced": [
+      "Signed-out product tour",
+      "Real fictional-classroom screenshots",
+      "Static public docs"
+    ],
+    "audience": "Teachers, students and installation operators",
+    "use": "Teacher sign-in or read a task guide",
+    "tone": "Utilitarian and calm",
+    "material": "Actual app captures and system diagrams; no invented metrics or testimonials"
+  }
+}

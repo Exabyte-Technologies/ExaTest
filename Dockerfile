@@ -3,6 +3,7 @@ WORKDIR /src/frontend
 COPY frontend/package*.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
+COPY docs/ /src/docs/
 RUN npm run build
 
 FROM python:3.13-slim AS python-base
@@ -33,3 +34,5 @@ CMD ["python", "manage.py", "process_exports", "--loop"]
 FROM caddy:2-alpine AS proxy
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
 COPY --from=frontend /src/frontend/dist /srv
+
+COPY --from=frontend /src/frontend/dist/docs-headers.caddy /etc/caddy/docs-headers.caddy

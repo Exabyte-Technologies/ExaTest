@@ -1,5 +1,5 @@
 from . import access
-"""Versioned owner-only review and grading. Never binds a student session."""
+"""Versioned permission-scoped review and grading. Never binds a student session."""
 
 import hashlib
 import json

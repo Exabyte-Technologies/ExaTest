@@ -1,0 +1,929 @@
+{
+  "version": 1,
+  "source": "https://safeexambrowser.org/developer/documents/SEB-Specification-ConfigKeys.pdf",
+  "settings": [
+    {
+      "key": "browserWindowAllowReload",
+      "label": "Allow reloading the exam",
+      "type": "boolean",
+      "default": true,
+      "group": "Navigation",
+      "platforms": [
+        "Windows",
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": true
+    },
+    {
+      "key": "allowBrowsingBackForward",
+      "label": "Allow back and forward navigation",
+      "type": "boolean",
+      "default": false,
+      "group": "Navigation",
+      "platforms": [
+        "Windows",
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": true
+    },
+    {
+      "key": "enablePrivateClipboard",
+      "label": "Keep the clipboard inside SEB",
+      "type": "boolean",
+      "default": true,
+      "group": "Writing tools",
+      "platforms": [
+        "Windows",
+        "macOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "Turning this off changes clipboard isolation; it does not guarantee access to another app's clipboard.",
+      "guided": true
+    },
+    {
+      "key": "allowSpellCheck",
+      "label": "Allow spell checking",
+      "type": "boolean",
+      "default": false,
+      "group": "Writing tools",
+      "platforms": [
+        "Windows",
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": true
+    },
+    {
+      "key": "allowAudioCapture",
+      "label": "Allow microphone access",
+      "type": "boolean",
+      "default": false,
+      "group": "Media",
+      "platforms": [
+        "Windows",
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "The operating system may also require microphone permission.",
+      "guided": true
+    },
+    {
+      "key": "allowVideoCapture",
+      "label": "Allow camera access",
+      "type": "boolean",
+      "default": false,
+      "group": "Media",
+      "platforms": [
+        "Windows",
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "Enables recovery QR scanning where supported. Also maps to camera capture on modern macOS/iPad clients. Operating-system permission and HTTPS are required.",
+      "guided": true
+    },
+    {
+      "key": "browserMediaCaptureCamera",
+      "label": "Modern Apple camera capture",
+      "type": "boolean",
+      "default": false,
+      "group": "Media",
+      "platforms": [
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "Advanced override for modern Apple SEB clients; otherwise follows Allow camera access.",
+      "guided": false
+    },
+    {
+      "key": "browserMediaCaptureMicrophone",
+      "label": "Modern Apple microphone capture",
+      "type": "boolean",
+      "default": false,
+      "group": "Media",
+      "platforms": [
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "Advanced override; otherwise follows Allow microphone access.",
+      "guided": false
+    },
+    {
+      "key": "showTaskBar",
+      "label": "Show the SEB taskbar",
+      "type": "boolean",
+      "default": true,
+      "group": "Display",
+      "platforms": [
+        "Windows",
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": true
+    },
+    {
+      "key": "showTime",
+      "label": "Show the clock",
+      "type": "boolean",
+      "default": true,
+      "group": "Display",
+      "platforms": [
+        "Windows",
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": true
+    },
+    {
+      "key": "showReloadButton",
+      "label": "Show the reload button",
+      "type": "boolean",
+      "default": false,
+      "group": "Display",
+      "platforms": [
+        "Windows",
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": true
+    },
+    {
+      "key": "allowedDisplaysMaxNumber",
+      "label": "Maximum connected displays",
+      "type": "integer",
+      "default": 1,
+      "group": "Display",
+      "platforms": [
+        "Windows",
+        "macOS"
+      ],
+      "values": null,
+      "minimum": 1,
+      "maximum": 3,
+      "help": "",
+      "guided": true
+    },
+    {
+      "key": "allowQuit",
+      "label": "Allow supervisor-assisted quitting",
+      "type": "boolean",
+      "default": true,
+      "group": "Quitting",
+      "platforms": [
+        "Windows",
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "The generated supervisor password is still required for manual quitting.",
+      "guided": true
+    },
+    {
+      "key": "quitURLConfirm",
+      "label": "Confirm before exiting after submission",
+      "type": "boolean",
+      "default": true,
+      "group": "Quitting",
+      "platforms": [
+        "Windows",
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": true
+    },
+    {
+      "key": "enableZoomPage",
+      "label": "Allow page zoom",
+      "type": "boolean",
+      "default": true,
+      "group": "Advanced",
+      "platforms": [
+        "Windows",
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "enableZoomText",
+      "label": "Allow text zoom",
+      "type": "boolean",
+      "default": true,
+      "group": "Advanced",
+      "platforms": [
+        "Windows",
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "allowDictionaryLookup",
+      "label": "Allow dictionary lookup",
+      "type": "boolean",
+      "default": false,
+      "group": "Advanced",
+      "platforms": [
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "allowDictation",
+      "label": "Allow dictation",
+      "type": "boolean",
+      "default": false,
+      "group": "Advanced",
+      "platforms": [
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "allowSiri",
+      "label": "Allow Siri",
+      "type": "boolean",
+      "default": false,
+      "group": "Advanced",
+      "platforms": [
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "allowAirPlay",
+      "label": "Allow AirPlay",
+      "type": "boolean",
+      "default": false,
+      "group": "Advanced",
+      "platforms": [
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "allowDisplayMirroring",
+      "label": "Allow display mirroring",
+      "type": "boolean",
+      "default": false,
+      "group": "Advanced",
+      "platforms": [
+        "Windows",
+        "macOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "allowScreenSharing",
+      "label": "Allow screen sharing",
+      "type": "boolean",
+      "default": false,
+      "group": "Advanced",
+      "platforms": [
+        "Windows",
+        "macOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "allowSwitchToApplications",
+      "label": "Allow switching to permitted applications",
+      "type": "boolean",
+      "default": false,
+      "group": "Advanced",
+      "platforms": [
+        "Windows",
+        "macOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "enableRightMouse",
+      "label": "Enable the context menu",
+      "type": "boolean",
+      "default": false,
+      "group": "Advanced",
+      "platforms": [
+        "Windows",
+        "macOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "enablePrintScreen",
+      "label": "Allow Print Screen",
+      "type": "boolean",
+      "default": false,
+      "group": "Advanced",
+      "platforms": [
+        "Windows"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "allowVirtualMachine",
+      "label": "Allow virtual machines",
+      "type": "boolean",
+      "default": false,
+      "group": "Advanced",
+      "platforms": [
+        "Windows",
+        "macOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "allowWlan",
+      "label": "Show Wi-Fi controls",
+      "type": "boolean",
+      "default": false,
+      "group": "Advanced",
+      "platforms": [
+        "Windows",
+        "macOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "showInputLanguage",
+      "label": "Show keyboard language",
+      "type": "boolean",
+      "default": false,
+      "group": "Advanced",
+      "platforms": [
+        "Windows",
+        "macOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "showMenuBar",
+      "label": "Show menu bar",
+      "type": "boolean",
+      "default": false,
+      "group": "Advanced",
+      "platforms": [
+        "macOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "enableBrowserWindowToolbar",
+      "label": "Show browser toolbar",
+      "type": "boolean",
+      "default": false,
+      "group": "Advanced",
+      "platforms": [
+        "Windows",
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "newBrowserWindowAllowReload",
+      "label": "Allow reloading additional windows",
+      "type": "boolean",
+      "default": true,
+      "group": "Advanced",
+      "platforms": [
+        "Windows",
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "newBrowserWindowNavigation",
+      "label": "Allow navigation in additional windows",
+      "type": "boolean",
+      "default": false,
+      "group": "Advanced",
+      "platforms": [
+        "Windows",
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "blockPopUpWindows",
+      "label": "Block pop-up windows",
+      "type": "boolean",
+      "default": true,
+      "group": "Advanced",
+      "platforms": [
+        "Windows",
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "enableLogging",
+      "label": "Enable client logging",
+      "type": "boolean",
+      "default": true,
+      "group": "Advanced",
+      "platforms": [
+        "Windows",
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "createNewDesktop",
+      "label": "Create a separate exam desktop",
+      "type": "boolean",
+      "default": true,
+      "group": "Advanced",
+      "platforms": [
+        "Windows"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "enableAltTab",
+      "label": "Allow Alt-Tab",
+      "type": "boolean",
+      "default": false,
+      "group": "Advanced",
+      "platforms": [
+        "Windows"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "enableAltF4",
+      "label": "Allow Alt-F4",
+      "type": "boolean",
+      "default": false,
+      "group": "Advanced",
+      "platforms": [
+        "Windows"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "enableCtrlEsc",
+      "label": "Allow Ctrl-Esc",
+      "type": "boolean",
+      "default": false,
+      "group": "Advanced",
+      "platforms": [
+        "Windows"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "enableEsc",
+      "label": "Allow Escape",
+      "type": "boolean",
+      "default": false,
+      "group": "Advanced",
+      "platforms": [
+        "Windows"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "enableStartMenu",
+      "label": "Allow Start menu",
+      "type": "boolean",
+      "default": false,
+      "group": "Advanced",
+      "platforms": [
+        "Windows"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "touchOptimized",
+      "label": "Optimize for touch",
+      "type": "boolean",
+      "default": false,
+      "group": "Advanced",
+      "platforms": [
+        "Windows"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "forceAppFolderInstall",
+      "label": "Require installation in Applications",
+      "type": "boolean",
+      "default": true,
+      "group": "Advanced",
+      "platforms": [
+        "macOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "allowedDisplayBuiltin",
+      "label": "Allow the built-in display",
+      "type": "boolean",
+      "default": true,
+      "group": "Advanced",
+      "platforms": [
+        "Windows",
+        "macOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "browserWindowShowURL",
+      "label": "Show the page URL",
+      "type": "integer",
+      "default": 0,
+      "group": "Advanced",
+      "platforms": [
+        "Windows",
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "minimum": null,
+      "maximum": null,
+      "help": "0 never, 1 on load errors, 2 before the page title, 3 always.",
+      "guided": false
+    },
+    {
+      "key": "logLevel",
+      "label": "Client log level",
+      "type": "integer",
+      "default": 2,
+      "group": "Advanced",
+      "platforms": [
+        "Windows",
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "minimum": null,
+      "maximum": null,
+      "help": "0 errors, 1 warnings, 2 information, 3 debug, 4 verbose.",
+      "guided": false
+    },
+    {
+      "key": "browserViewMode",
+      "label": "Browser window mode",
+      "type": "integer",
+      "default": 0,
+      "group": "Advanced",
+      "platforms": [
+        "Windows",
+        "macOS",
+        "iOS/iPadOS"
+      ],
+      "values": [
+        0,
+        1,
+        2
+      ],
+      "minimum": null,
+      "maximum": null,
+      "help": "0 window, 1 fullscreen, 2 touch mode.",
+      "guided": false
+    },
+    {
+      "key": "mainBrowserWindowPositioning",
+      "label": "Main window positioning",
+      "type": "integer",
+      "default": 1,
+      "group": "Advanced",
+      "platforms": [
+        "Windows",
+        "macOS"
+      ],
+      "values": [
+        0,
+        1,
+        2
+      ],
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "mainBrowserWindowWidth",
+      "label": "Main window width",
+      "type": "dimension",
+      "default": "100%",
+      "group": "Advanced",
+      "platforms": [
+        "Windows",
+        "macOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "mainBrowserWindowHeight",
+      "label": "Main window height",
+      "type": "dimension",
+      "default": "100%",
+      "group": "Advanced",
+      "platforms": [
+        "Windows",
+        "macOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "newBrowserWindowByLinkWidth",
+      "label": "Additional window width",
+      "type": "dimension",
+      "default": "100%",
+      "group": "Advanced",
+      "platforms": [
+        "Windows",
+        "macOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "newBrowserWindowByLinkHeight",
+      "label": "Additional window height",
+      "type": "dimension",
+      "default": "100%",
+      "group": "Advanced",
+      "platforms": [
+        "Windows",
+        "macOS"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "taskBarHeight",
+      "label": "Taskbar height",
+      "type": "integer",
+      "default": 40,
+      "group": "Advanced",
+      "platforms": [
+        "Windows"
+      ],
+      "values": null,
+      "minimum": 24,
+      "maximum": 120,
+      "help": "",
+      "guided": false
+    },
+    {
+      "key": "additionalResources",
+      "label": "Additional web resources",
+      "type": "resources",
+      "default": [],
+      "group": "Advanced",
+      "platforms": [
+        "Windows"
+      ],
+      "values": null,
+      "minimum": null,
+      "maximum": null,
+      "help": "Array of {active, title, URL} objects. Web resources only; no embedded files or application deployment.",
+      "guided": false
+    }
+  ],
+  "protected_keys": [
+    "URLFilterEnable",
+    "URLFilterEnableContentFilter",
+    "URLFilterRules",
+    "allowDownUploads",
+    "allowDownloads",
+    "allowPreferencesWindow",
+    "allowUploads",
+    "allowUploadsiOS",
+    "browserWindowWebView",
+    "configKeySalt",
+    "enableJavaScript",
+    "enableSebBrowser",
+    "examKeySalt",
+    "hashedAdminPassword",
+    "hashedQuitPassword",
+    "originatorVersion",
+    "quitURL",
+    "removeBrowserProfile",
+    "removeLocalStorage",
+    "sebConfigPurpose",
+    "sebMode",
+    "sebServerFallback",
+    "sebServerURL",
+    "sendBrowserExamKey",
+    "startURL",
+    "startURLAppendQueryParameter",
+    "urlFilterRegex"
+  ],
+  "defaults": {
+    "settings": {
+      "browserWindowAllowReload": true,
+      "allowBrowsingBackForward": false,
+      "enablePrivateClipboard": true,
+      "allowSpellCheck": false,
+      "allowAudioCapture": false,
+      "allowVideoCapture": false,
+      "showTaskBar": true,
+      "showTime": true,
+      "showReloadButton": false,
+      "allowedDisplaysMaxNumber": 1,
+      "allowQuit": true,
+      "quitURLConfirm": true
+    },
+    "advanced": {},
+    "allowed_urls": [],
+    "blocked_urls": []
+  }
+}

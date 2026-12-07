@@ -1,0 +1,223 @@
+/* Hallmark · shape: product tour · genre: modern-minimal · theme: existing Coral · nav: wordmark and direct guides · footer: ruled source links · signature: real proctor view · imagery: real application captures */
+/* Hallmark · pre-emit critique: preserve existing product tokens; lead with actual classroom controls; no invented testimonials or measurements. */
+/* Root preserves the existing session-based public/workspace selection. Noscript links to complete static docs; authenticated workspace selection requires the application JavaScript. */
+.public-home {
+  background: var(--color-surface);
+}
+.public-nav,
+.public-home main,
+.public-footer {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding-left: var(--space-xl);
+  padding-right: var(--space-xl);
+}
+.public-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-lg);
+  padding-top: var(--space-lg);
+  padding-bottom: var(--space-lg);
+}
+.public-nav nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-lg);
+  font-size: var(--text-sm);
+}
+.public-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  align-items: center;
+  gap: var(--space-xl);
+  padding: var(--space-2xl) 0 var(--space-3xl);
+}
+.public-hero h1 {
+  font-size: clamp(2.6rem, 4.7vw, 4.7rem);
+  line-height: 1.06;
+  letter-spacing: -0.035em;
+  max-width: 11ch;
+  margin: 0 0 var(--space-lg);
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.public-hero p {
+  font-size: var(--text-lg);
+  max-width: 32ch;
+  color: var(--color-muted);
+  margin-bottom: var(--space-lg);
+}
+.public-home figure {
+  margin: 0;
+  min-width: 0;
+}
+.public-home figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-card);
+}
+.public-home figcaption {
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+  margin-top: var(--space-xs);
+}
+.public-section-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-xl);
+  align-items: end;
+}
+.public-home h2 {
+  font-size: clamp(2rem, 3.2vw, 3rem);
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  margin: 0 0 var(--space-md);
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.public-section-head p {
+  color: var(--color-muted);
+  max-width: 38ch;
+}
+.public-teaching {
+  padding: var(--space-2xl) 0;
+  border-top: 1px solid var(--color-rule);
+}
+.public-workflow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-xl);
+  margin-top: var(--space-xl);
+}
+.public-workflow article {
+  border-top: 1px solid var(--color-rule);
+  padding-top: var(--space-lg);
+}
+.public-workflow h3 {
+  margin: var(--space-md) 0 var(--space-xs);
+  font-size: var(--text-lg);
+}
+.public-workflow p {
+  color: var(--color-muted);
+}
+.public-workflow a {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.public-student-tour {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+  gap: var(--space-xl);
+  align-items: center;
+  padding: var(--space-2xl) 0;
+}
+.public-docs-callout {
+  margin: var(--space-2xl) 0;
+  padding: var(--space-xl);
+  background: var(--color-paper);
+  border-radius: var(--radius-card);
+}
+.public-docs-callout p {
+  max-width: 52ch;
+}
+.public-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-lg);
+  align-items: baseline;
+  border-top: 1px solid var(--color-rule);
+  padding-top: var(--space-lg);
+  padding-bottom: var(--space-xl);
+  font-size: var(--text-sm);
+}
+.public-footer p {
+  margin-right: auto;
+}
+.docs-help {
+  display: flex;
+  flex-direction: column;
+  min-height: 70vh;
+}
+.docs-help header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-md);
+  align-items: center;
+  margin-bottom: var(--space-md);
+}
+.docs-help h1 {
+  margin: 0;
+}
+.docs-help iframe {
+  display: block;
+  width: 100%;
+  height: 78vh;
+  min-height: 500px;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+.exam-tools .timer {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+.timer .timer-visibility {
+  margin-left: var(--space-2xs);
+  min-width: 32px;
+  min-height: 32px;
+  padding: var(--space-2xs);
+  color: inherit;
+  border-radius: var(--radius-input);
+}
+.timer .timer-visibility:disabled {
+  opacity: 0.65;
+}
+@media (max-width: 850px) {
+  .public-nav,
+  .public-home main,
+  .public-footer {
+    padding-left: var(--space-lg);
+    padding-right: var(--space-lg);
+  }
+  .public-hero,
+  .public-student-tour,
+  .public-section-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .public-hero {
+    padding-top: var(--space-xl);
+    padding-bottom: var(--space-xl);
+  }
+  .public-hero h1 {
+    max-width: 15ch;
+  }
+  .public-workflow {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-lg);
+  }
+  .public-nav {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .public-nav nav {
+    gap: var(--space-md);
+    flex-wrap: wrap;
+  }
+  .public-docs-callout {
+    padding: var(--space-lg);
+  }
+}
+
+.timer > span {
+  white-space: nowrap;
+}
+
+.public-home a:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; }
+.public-home a:not(.button):active { color: var(--color-accent-2); }
+.public-home h1, .public-home h2 { text-wrap: balance; }
+.public-home .button { white-space: nowrap; }

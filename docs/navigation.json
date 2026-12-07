@@ -1,0 +1,246 @@
+{
+  "sections": [
+    {
+      "title": "Start here",
+      "pages": [
+        {
+          "slug": "",
+          "source": "guides/overview.md",
+          "title": "ExaTest documentation"
+        },
+        {
+          "slug": "start/concepts",
+          "source": "guides/concepts.md",
+          "title": "Tests, deliveries and attempts"
+        },
+        {
+          "slug": "start/teacher-quick-start",
+          "source": "guides/teacher-quick-start.md",
+          "title": "Teacher quick start"
+        },
+        {
+          "slug": "start/student-quick-start",
+          "source": "guides/student-quick-start.md",
+          "title": "Student quick start"
+        }
+      ]
+    },
+    {
+      "title": "Teacher guides",
+      "pages": [
+        {
+          "slug": "teachers/tests",
+          "source": "guides/tests.md",
+          "title": "Create and manage tests"
+        },
+        {
+          "slug": "teachers/questions",
+          "source": "guides/questions.md",
+          "title": "Question types"
+        },
+        {
+          "slug": "teachers/rosters",
+          "source": "guides/rosters.md",
+          "title": "Rosters and credentials"
+        },
+        {
+          "slug": "teachers/account",
+          "source": "guides/account.md",
+          "title": "Teacher account settings"
+        }
+      ]
+    },
+    {
+      "title": "Delivery and proctoring",
+      "pages": [
+        {
+          "slug": "delivery/setup",
+          "source": "guides/setup.md",
+          "title": "Publish a delivery"
+        },
+        {
+          "slug": "delivery/proctoring",
+          "source": "guides/proctoring.md",
+          "title": "Live proctoring and communication"
+        },
+        {
+          "slug": "delivery/timing",
+          "source": "guides/timing.md",
+          "title": "Timing and accommodations"
+        },
+        {
+          "slug": "delivery/student-actions",
+          "source": "guides/student-actions.md",
+          "title": "Individual and bulk actions"
+        },
+        {
+          "slug": "delivery/saved-work",
+          "source": "guides/saved-work.md",
+          "title": "Save for later and resume"
+        }
+      ]
+    },
+    {
+      "title": "Grading and reporting",
+      "pages": [
+        {
+          "slug": "grading/review",
+          "source": "guides/review.md",
+          "title": "Review and mark work"
+        },
+        {
+          "slug": "grading/workspace",
+          "source": "guides/workspace.md",
+          "title": "Grading workspace and statistics"
+        },
+        {
+          "slug": "grading/reports",
+          "source": "guides/reports.md",
+          "title": "Reports, printing and exports"
+        },
+        {
+          "slug": "grading/results",
+          "source": "guides/results.md",
+          "title": "Release results"
+        }
+      ]
+    },
+    {
+      "title": "Sharing and inbox",
+      "pages": [
+        {
+          "slug": "collaboration/sharing",
+          "source": "guides/sharing.md",
+          "title": "Sharing and delegation"
+        },
+        {
+          "slug": "collaboration/inbox",
+          "source": "guides/inbox.md",
+          "title": "Inbox and notifications"
+        },
+        {
+          "slug": "reference/permissions",
+          "source": "guides/permissions.md",
+          "title": "Permission reference"
+        }
+      ]
+    },
+    {
+      "title": "Student guides",
+      "pages": [
+        {
+          "slug": "students/taking-test",
+          "source": "guides/taking-test.md",
+          "title": "Take a test and submit"
+        },
+        {
+          "slug": "students/tools",
+          "source": "guides/working-tools.md",
+          "title": "Writing and reading tools"
+        },
+        {
+          "slug": "students/chat",
+          "source": "guides/student-chat.md",
+          "title": "Announcements and proctor chat"
+        },
+        {
+          "slug": "students/recovery",
+          "source": "guides/student-recovery.md",
+          "title": "Recovery, exit and results"
+        }
+      ]
+    },
+    {
+      "title": "Safe Exam Browser",
+      "pages": [
+        {
+          "slug": "seb/configuration",
+          "source": "SEB.md",
+          "title": "Configure SEB"
+        },
+        {
+          "slug": "seb/settings",
+          "source": "guides/seb-settings.md",
+          "title": "Supported settings reference"
+        },
+        {
+          "slug": "seb/compatibility",
+          "source": "COMPATIBILITY.md",
+          "title": "Device compatibility"
+        },
+        {
+          "slug": "help/troubleshooting",
+          "source": "guides/troubleshooting.md",
+          "title": "Troubleshooting and FAQs"
+        }
+      ]
+    },
+    {
+      "title": "Technical",
+      "pages": [
+        {
+          "slug": "technical/architecture",
+          "source": "guides/architecture.md",
+          "title": "Architecture and data flow"
+        },
+        {
+          "slug": "technical/deployment",
+          "source": "guides/deployment.md",
+          "title": "Install and deploy"
+        },
+        {
+          "slug": "technical/operations",
+          "source": "OPERATIONS.md",
+          "title": "Operations, backup and restore"
+        },
+        {
+          "slug": "technical/api",
+          "source": "API.md",
+          "title": "Complete API reference"
+        },
+        {
+          "slug": "technical/api-routes",
+          "source": "guides/api-index.md",
+          "title": "API route index"
+        },
+        {
+          "slug": "technical/security",
+          "source": "guides/security.md",
+          "title": "Security and privacy"
+        },
+        {
+          "slug": "technical/contributing",
+          "source": "guides/contributing.md",
+          "title": "Source and development"
+        },
+        {
+          "slug": "technical/validation",
+          "source": "VALIDATION.md",
+          "title": "Testing and release evidence"
+        },
+        {
+          "slug": "technical/roadmap",
+          "source": "ROADMAP.md",
+          "title": "Roadmap and limitations"
+        }
+      ]
+    },
+    {
+      "title": "Reference",
+      "pages": [
+        {
+          "slug": "reference/glossary",
+          "source": "guides/glossary.md",
+          "title": "Glossary and status reference"
+        }
+      ]
+    }
+  ],
+  "sourceAliases": {
+    "TEACHER-REVIEW.md": "grading/review",
+    "EXAM-TOOLS.md": "students/tools",
+    "CHAT-PROCTORING.md": "students/chat",
+    "SHARING-INBOX.md": "collaboration/sharing",
+    "SEB-ACCEPTANCE.md": "technical/validation"
+  }
+}

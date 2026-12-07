@@ -1,0 +1,183 @@
+{
+  "public_entry": {
+    "guides": [
+      "",
+      "start/teacher-quick-start",
+      "start/student-quick-start"
+    ],
+    "features": [
+      "signed-out introduction",
+      "teacher sign-in",
+      "role-specific quick starts",
+      "documentation navigation",
+      "favicon"
+    ]
+  },
+  "accounts_rosters": {
+    "guides": [
+      "teachers/account",
+      "teachers/rosters"
+    ],
+    "features": [
+      "registration and verification",
+      "sign-in/out and password reset",
+      "name/password/email settings",
+      "reusable accounts",
+      "generation and attachment",
+      "individual/batch reset",
+      "print/CSV login cards"
+    ]
+  },
+  "authoring": {
+    "guides": [
+      "teachers/tests",
+      "teachers/questions"
+    ],
+    "features": [
+      "test search/filter",
+      "edit/save conflicts",
+      "copy/archive/restore",
+      "images and points",
+      "instructions and rubric",
+      "seven question types and marking",
+      "preview/reorder/duplicate"
+    ]
+  },
+  "delivery": {
+    "guides": [
+      "delivery/setup",
+      "delivery/timing",
+      "seb/configuration",
+      "seb/settings"
+    ],
+    "features": [
+      "immutable publication",
+      "entry modes/custom fields",
+      "opening/closing schedule",
+      "attempt limits",
+      "timed/untimed",
+      "accommodations",
+      "independent/unified start",
+      "early submission policy",
+      "SEB guided/advanced settings and URL controls",
+      "automatic/strict proofs",
+      "profile locking and supervisor exit"
+    ]
+  },
+  "proctoring": {
+    "guides": [
+      "delivery/proctoring",
+      "delivery/student-actions",
+      "delivery/saved-work"
+    ],
+    "features": [
+      "admission control",
+      "class/individual pause and time",
+      "announcements/deletion",
+      "student picker and independent searches",
+      "private assistance/hand queue",
+      "progress/contact/battery",
+      "selection and bulk eligibility",
+      "all lifecycle commands",
+      "checkpoint/release/code renewal",
+      "retake/reopen/history",
+      "Trash/restore"
+    ]
+  },
+  "sharing_notifications": {
+    "guides": [
+      "collaboration/sharing",
+      "collaboration/inbox",
+      "reference/permissions"
+    ],
+    "features": [
+      "inbox acceptance and decline",
+      "presets and granular rights",
+      "attribution and self-leave",
+      "delegation/cascading authority",
+      "immediate reductions and pending upgrades",
+      "read/archive/pagination",
+      "all notification categories",
+      "adaptive refresh",
+      "secret/work redaction"
+    ]
+  },
+  "student_work": {
+    "guides": [
+      "students/taking-test",
+      "students/tools",
+      "students/chat",
+      "students/recovery"
+    ],
+    "features": [
+      "entry/waiting/paused/blocked states",
+      "answer navigation and autosave",
+      "rich essays",
+      "highlights/notes",
+      "flags/elimination/line reader",
+      "clock/battery/timer warning",
+      "draggable/resizable chat",
+      "review and confirmation",
+      "receipt/results/exit",
+      "long/numeric/QR recovery and recovery email"
+    ]
+  },
+  "grading_reports": {
+    "guides": [
+      "grading/review",
+      "grading/workspace",
+      "grading/reports",
+      "grading/results"
+    ],
+    "features": [
+      "locked student view and answer sheet",
+      "named/anonymous queues",
+      "by student/question/needs grading/review",
+      "marks/rubric/feedback/private notes",
+      "geometry markings and grading conflicts",
+      "statistics and distributions",
+      "revised-result holds/release",
+      "PDF/ZIP/CSV jobs",
+      "recovery card exports",
+      "expiry/cancel/retry/current-permission checks"
+    ]
+  },
+  "technical": {
+    "guides": [
+      "technical/architecture",
+      "technical/deployment",
+      "technical/operations",
+      "technical/api",
+      "technical/api-routes",
+      "technical/security",
+      "technical/contributing",
+      "technical/validation",
+      "technical/roadmap"
+    ],
+    "features": [
+      "services and data boundaries",
+      "local development",
+      "Docker/HTTPS/environment/SMTP",
+      "workers/health/admin/audit",
+      "backup/restore/upgrades",
+      "all registered API routes and contracts",
+      "security/privacy/rate limits",
+      "source/license/docs maintenance",
+      "validation and actual capacity evidence",
+      "native device limits and future features"
+    ]
+  },
+  "reference_help": {
+    "guides": [
+      "reference/glossary",
+      "help/troubleshooting",
+      "seb/compatibility"
+    ],
+    "features": [
+      "states and terminology",
+      "problem-specific recovery guidance",
+      "supported-device constraints",
+      "implemented versus roadmap distinction"
+    ]
+  }
+}

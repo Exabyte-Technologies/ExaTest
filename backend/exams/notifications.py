@@ -4,7 +4,7 @@ from datetime import timedelta
 from django.http import Http404
 from django.core.exceptions import ValidationError as ModelValidationError
 from rest_framework.exceptions import ValidationError
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.utils import timezone
 from .models import Notification, Teacher, AccessGrant, Attempt, Delivery
 from . import access
@@ -89,7 +89,6 @@ def battery(attempt, value, now):
         if level is not None and not charging and level <= 10
         else 1 if level is not None and not charging and level <= 20 else 0
     )
-    prior = attempt.battery_warning
     if charging or (level is not None and level > 25):
         attempt.battery_warning = 0
     if severity > attempt.battery_warning:
@@ -152,9 +151,9 @@ def visible_rows(user, archived=False):
 def scan():
     """Called at most every 30 seconds by the existing expiry worker."""
     now = timezone.now()
-    for a in Attempt.objects.filter(status__in=["running", "saved"]).select_related(
-        "delivery__owner", "delivery__version"
-    ):
+    for a in Attempt.objects.filter(
+        status__in=["running", "saved"], deleted_at__isnull=True
+    ).select_related("delivery__owner", "delivery__version"):
         if (
             a.status == "running"
             and not a.paused_at
@@ -175,7 +174,7 @@ def scan():
                 f"{a.first_name} {a.last_name}'s final save checkpoint was not confirmed. Check their device before continuing.",
             )
     for d in Delivery.objects.select_related("owner", "version"):
-        rows = d.attempts.all()
+        rows = d.attempts.filter(deleted_at__isnull=True).exclude(status="not_started")
         total = rows.count()
         submitted = rows.filter(status="submitted")
         count = submitted.count()

@@ -2,7 +2,7 @@
 
 ## Services and configuration
 
-`proxy` serves the React build and terminates HTTPS; `web` runs four Gunicorn workers with four threads each; `worker` finalizes deadlines; `db` is PostgreSQL; `migrate` applies schema migrations before startup.
+`proxy` serves the React build and terminates HTTPS; `web` runs four Gunicorn workers with four threads each; `worker` finalizes deadlines; `export-worker` renders reports and cleans expired exports; `db` is PostgreSQL; `migrate` applies schema migrations before startup.
 
 Required production settings are in `.env.example`. Keep `.env` out of version control. `PUBLIC_ORIGIN` is immutable for an existing SEB delivery: changing it requires new deliveries/configurations (and new Browser Exam Keys in Strict mode). Do not put an extra reverse proxy in front without reviewing forwarded-host/protocol handling. The app trusts `X-Real-IP` only with `TRUST_PROXY=1`, set by Compose, and only the internal app network should reach Gunicorn.
 
@@ -22,10 +22,10 @@ Back up PostgreSQL and the media volume together during a maintenance window. St
 ```sh
 mkdir -p backups
 chmod 700 backups
-docker compose stop proxy web worker
+docker compose stop proxy web worker export-worker
 docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > backups/exatest.dump
 docker compose run --rm --no-deps --entrypoint tar web -czf - -C /app/media . > backups/media.tar.gz
-docker compose start web worker proxy
+docker compose start web worker export-worker proxy
 ```
 
 Encrypt backups and restrict their access. Store an off-host copy and record the application revision and `.env` separately in your secret store.

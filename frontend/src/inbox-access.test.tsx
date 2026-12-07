@@ -105,7 +105,8 @@ describe("advisory battery reporting", () => {
       />,
     );
     expect(unsupported).toContain('dateTime="2026-12-07T01:01:00.000Z"');
-    expect(unsupported).toContain("Battery status unavailable");
+    expect(unsupported).not.toContain("Battery status unavailable");
+    expect(unsupported).not.toContain("lucide-battery");
     expect(unsupported).not.toContain("0%");
     const charging = renderToStaticMarkup(
       <StudentDeviceIndicators

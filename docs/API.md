@@ -8,24 +8,24 @@ All paths start with `/api/v1`. JSON is the default format. Obtain a CSRF cookie
 | `/auth/{register,login,logout,verify,resend,reset,reset-confirm}` | POST account lifecycle |
 | `/tests` | GET accessible tests; POST new test |
 | `/tests/{id}` | GET draft; PATCH edit/archive; POST independent copy |
-| `/tests/{id}/shares` | POST grant/change role; DELETE revoke |
+| `/tests/{id}/shares` | GET permissions/grants; POST invite/update; PATCH cancel pending offer; DELETE revoke/leave |
 | `/tests/{id}/media` | POST PNG/JPEG/WebP image, normalized to JPEG |
 | `/rosters` | GET accessible rosters; POST new roster |
 | `/rosters/{id}` | GET students; POST bulk generate accounts or attach an account already accessible through another roster |
-| `/rosters/{id}/shares` | POST grant/change view/manage role; DELETE revoke |
+| `/rosters/{id}/shares` | GET permissions/grants; POST invite/update; PATCH cancel pending offer; DELETE revoke/leave |
 | `/rosters/{id}/students/{student}/reset` | POST one-time replacement password |
-| `/deliveries` | GET owned deliveries; POST immutable publication |
-| `/deliveries/{uuid}` | GET public metadata (extra owner fields when authorized); PATCH owner settings |
+| `/deliveries` | GET owned/accepted shared deliveries; POST immutable publication |
+| `/deliveries/{uuid}` | GET public metadata (permission-scoped teacher fields when authorized); PATCH authorized settings |
 | `/deliveries/{uuid}/launch` | POST short-lived configuration and `sebs://` URLs |
 | `/deliveries/{uuid}/config?token=...` | GET SEB configuration |
 | `/deliveries/{uuid}/verify` | POST SEB proof check |
 | `/deliveries/{uuid}/enter` | POST account or name entry; resume existing running account attempt |
 | `/deliveries/{uuid}/recover` | POST recovery code and SEB proof for running attempts |
 | `/deliveries/{uuid}/results` | POST student credentials to view the latest submitted attempt |
-| `/deliveries/{uuid}/monitor` | GET owner attempt records; POST account-specific accommodation |
+| `/deliveries/{uuid}/monitor` | GET permission-scoped attempt records; POST authorized account accommodation |
 | `/deliveries/{uuid}/export` | GET private CSV export |
 | `/attempts/{uuid}/{read,save,submit}` | POST session-bound student operations with SEB proof while running |
-| `/attempts/{uuid}/manage` | PATCH owner grades, extra minutes or unlock |
+| `/attempts/{uuid}/manage` | PATCH authorized grades, extra minutes or unlock |
 | `/media/{uuid}` | GET authorized image |
 | `/health` | GET database-backed health check |
 
@@ -41,7 +41,17 @@ SEB proof is `{url, configKey, browserExamKey}` inside the `seb` object. Key fie
 
 ## Permissions
 
-Test owner: manage sharing, archive, publish and copy. Test editor: edit and copy. Test viewer: read and copy. Roster owner: share/manage; manager: generate/reset/attach; viewer: read/use assigned roster. Only a delivery owner can monitor, grade, export or release its results. Sharing an original never shares its deliveries/results. Installation administrators use Django admin for account operations.
+Owners have all resource permissions. Accepted grants provide individual capabilities from the resource catalog. All new shares and permission increases require inbox acceptance; reductions/revocation apply immediately. Existing test/roster shares migrate with equivalent accepted rights. Tests, rosters and deliveries have independent access. Review, grading/private notes, recovery, exports, SEB configuration and each proctor/attempt command check separate permissions. Observer progress responses redact work and secrets. See [Sharing and inbox](SHARING-INBOX.md).
+
+- `GET /{tests|rosters|deliveries}/{id}/shares`: catalog, presets, prerequisites, current permissions, owner and permitted grant rows.
+- `POST /{kind}/{id}/shares`: registered teacher `email` plus `preset` or `permissions`; 202 for an acceptance-required invitation, 200 for an immediate reduction. Repeating the same pending offer is idempotent.
+- `PATCH /{kind}/{id}/shares`: `email`, `action: cancel_invitation`; preserves accepted access.
+- `DELETE /{kind}/{id}/shares`: revoke by `email`, or `leave: true` for self-removal. Dependent delegation is removed.
+- `POST /invitations/{uuid}/decision`: `action: accept|decline` and exact `revision`; recipient-only, stale decisions return 409.
+- `GET /inbox`: `filter: all|unread|invitations|exam`, optional `archived=1`, signed `cursor`; returns `items`, unread count and next cursor (50/page). `summary=1` returns only unread count.
+- `POST /inbox`: `action: read_all`. `PATCH /inbox/{id}`: `action: read|archive|unarchive`. Neither grants invitation access.
+
+Teacher resource serializers include `permissions`, owner/sharing attribution and self-leave metadata. Export jobs and grading sessions remain private to their creator and additionally require current resource permission. Installation administrators use Django admin for account operations.
 
 Name-entry identity is self-reported. Account attempt limits are enforced across sessions; guest limits are per browser session and cannot establish per-person uniqueness. Optional information fields apply to either entry mode. Results can remain provisional until every manually graded question has a mark.
 
@@ -60,7 +70,7 @@ Name-entry identity is self-reported. Account attempt limits are enforced across
 }
 ```
 
-Advanced values override guided values. Only schema-supported keys are accepted. The owner response adds `seb_options`, `seb_config_revision`, redacted `seb_effective_settings`, `seb_locked`, private `browser_keys` and a revision-bound `config_url`. Public responses expose only mode/readiness alongside ordinary delivery metadata.
+Advanced values override guided values. Only schema-supported keys are accepted. Teachers with `configure_seb` receive `seb_options`, `seb_config_revision`, redacted `seb_effective_settings`, `seb_locked`, private `browser_keys` and a revision-bound `config_url`. Public responses expose only mode/readiness alongside ordinary delivery metadata.
 
 PATCH configuration with the current integer `seb_config_revision`; missing/stale revisions return `409`. Changing options/mode or sending `reset_quit_password: true` regenerates the profile and clears approved keys. Register Strict keys in a subsequent PATCH using the returned revision. Invalid updates are atomic. Every configuration write is rejected after an attempt exists. Existing deliveries retain Strict policy and exact stored profiles on migration.
 
@@ -70,7 +80,7 @@ Automatic proofs require `{url, configKey}`. Strict additionally requires `brows
 
 Set `start_mode` to `independent` (default) or `unified` when creating a delivery. In Unified start, entry returns the student's own recoverable attempt in the waiting room. It has no questions. The proctor starts one shared clock and closes admission. Reopening entry gives new arrivals the remaining shared time plus their individual accommodation.
 
-- `GET /deliveries/{id}/proctor` returns the owner-only live roster, contact timestamps, hand queue, and announcements. Add `?attempt={attemptId}` for the selected student's private conversation.
+- `GET /deliveries/{id}/proctor` returns the authorized, permission-scoped live roster, contact timestamps, hand queue, and announcements. Add `?attempt={attemptId}` for the selected student's private conversation.
 - `POST /deliveries/{id}/proctor` accepts an `action` and UUID `request_id`. Actions are `close_entry`, `open_entry`, `start`, `pause_class`, `resume_class`, `extend_class` (with `minutes`), `announce` (with `text`), `pause_student`, `resume_student`, `resolve_hand`, and `teacher_message`. Student-specific actions take `attempt_id`, and a private message also takes `text`. Reusing the same request ID and action safely retries the command.
 - `POST /attempts/{id}/live` returns the session-bound student's state, timer, hand request, and messages without returning questions. `POST /attempts/{id}/assistance` takes `action: "hand"` with `raised`, or `action: "message"` with `text` and a UUID `request_id`. Both endpoints use the same SEB proof as answer operations when required.
 - Keep sending the answer `revision` on saves and submissions. Also send the last `control_revision`. A waiting or paused attempt, or a write using an obsolete control revision, returns `423` and current live state. Fetch the attempt with `read` after the waiting period to load its questions. The server keeps the scheduled cutoff while paused and submits acknowledged answers at that cutoff, with individual accommodations applied.
@@ -81,10 +91,10 @@ Set `start_mode` to `independent` (default) or `unified` when creating a deliver
 
 Chat responses use `{items, cursor, older_before}`. Each item includes `id`, `kind`, `text`, `created_at`, and `deleted`. Student `live`, `assistance`, and successful `save` responses contain `chat`. Send `after` for changes, or `before` for older history. The owner proctor response contains `announcements` and `conversation` pages; query with `announcements_after`, `conversation_after`, or the corresponding `_before` parameters. Keep separate cursors, merge items by ID, and remove deleted items. A delta's `older_before` does not replace the oldest history boundary already loaded. Page sizes are bounded at 50 changes; advance only to the returned cursor.
 
-Proctor action `delete_announcement` takes `message_id` and the usual UUID `request_id`. Only the delivery owner can delete announcements. Deletions return empty text and `deleted: true` to clients that had already loaded the message. The owner roster includes `username`, `started_at`, `last_seen`, and `answered_count` for search and lightweight progress updates.
+Proctor action `delete_announcement` takes `message_id` and the usual UUID `request_id`. Deleting announcements requires `delete_announcement`. Deletions return empty text and `deleted: true` to clients that had already loaded the message. The owner roster includes `username`, `started_at`, `last_seen`, and `answered_count` for search and lightweight progress updates.
 
-- `POST /attempts/{id}/recovery/code`: owner or bound submitted student; returns `recovery_code`. Entry, live and routine owner-monitor responses omit this code. Submitted student attempt reads include it.
-- `POST /attempts/{id}/recovery/qr`: owner or bound submitted student; returns `image` (SVG data URL), `url`, and `expires_at`. The fragment contains a one-use, ten-minute ticket.
+- `POST /attempts/{id}/recovery/code`: teacher with `recovery` or bound submitted student; returns `recovery_code`. Entry, live and routine owner-monitor responses omit this code. Submitted student attempt reads include it.
+- `POST /attempts/{id}/recovery/qr`: teacher with `recovery` or bound submitted student; returns `image` (SVG data URL), `url`, and `expires_at`. The fragment contains a one-use, ten-minute ticket.
 - `POST /attempts/{id}/recovery/email` with `email`: bound submitted student only. Returns `sent: true` after transport success, `503` on transport failure, and validation errors for invalid addresses or rate limits.
 - `POST /deliveries/{id}/redeem` with `ticket` and active-attempt `seb` proof: atomically consumes the ticket and rebinds the attempt. Invalid proof, blocked attempts, expired tickets and consumed tickets fail without allowing a takeover.
 - `POST /deliveries/{id}/launch` optionally accepts `recovery_ticket`; the generated launch/configuration URLs forward it to clients supporting query forwarding. Old profiles can use manual ticket entry. Settings and Config Keys are not regenerated for recovery.
@@ -97,14 +107,14 @@ Student attempts add `saving` and `saved` statuses, `timing_mode`, checkpoint/re
 
 | Endpoint | Contract |
 | --- | --- |
-| `GET /attempts/{id}/information` | Owner-only complete details, eligibility reasons, annotations, and recent attempt/class-control activity; also supports owned Trash records. |
-| `POST /deliveries/{id}/commands` | Owner command with `request_id`, `attempt_ids` (1–200), `expected` mapping IDs to control revisions, `action`, and optional `params`. Returns per-attempt `outcomes` with `applied` and `detail`. Stale controls return `409` before command application; mismatched retry payloads fail. |
-| `GET /deliveries/{id}/monitor?trash=1` | Owner Trash records; normal monitor/proctor/export paths omit them. |
+| `GET /attempts/{id}/information` | Permission-scoped details, eligibility reasons, annotations, and recent attempt/class-control activity; also supports owned Trash records. |
+| `POST /deliveries/{id}/commands` | Authorized command with `request_id`, `attempt_ids` (1–200), `expected` mapping IDs to control revisions, `action`, and optional `params`. Returns per-attempt `outcomes` with `applied` and `detail`. Stale controls return `409` before command application; mismatched retry payloads fail. |
+| `GET /deliveries/{id}/monitor?trash=1` | Authorized Trash records; normal monitor/proctor/export paths omit them. |
 | `POST /attempts/{id}/checkpoint` | Session-bound final upload during Saving. Send answer `revision`, `control_revision`, normal working fields, and required SEB proof. Returns the saved attempt with checkpoint confirmation. Late/stale uploads cannot overwrite accepted work. |
 | `POST /attempts/{id}/resume` | Explicitly resumes a released saved attempt, checking schedule, closing time, block and SEB proof before starting its remaining clock. |
 | `POST /deliveries/{id}/resume-code` | Accepts `code` as a six-character numeric string plus required SEB proof. Binds the saved attempt during its release/code window; explicit Resume consumes the code. |
 
-Command actions: `add_time`, `remove_time`, `pause`, `resume`, `set_timed`, `set_untimed`, `force_submit`, `save_later`, `release_saved`, `revoke_release`, `replace_code`, `unblock`, `retake`, `trash`, and `restore`. Timing commands use integer `params.minutes`; scheduled release uses timezone-aware `params.available_at`. Force submission uses the last acknowledged work. Mixed-state commands skip ineligible records explicitly. Ownership is checked for every requested ID. Request IDs make retries idempotent.
+Command actions: `add_time`, `remove_time`, `pause`, `resume`, `set_timed`, `set_untimed`, `force_submit`, `save_later`, `release_saved`, `revoke_release`, `replace_code`, `unblock`, `retake`, `trash`, and `restore`. Timing commands use integer `params.minutes`; scheduled release uses timezone-aware `params.available_at`. Force submission uses the last acknowledged work. Mixed-state commands skip ineligible records explicitly. Delivery membership and current action permission are checked for every requested ID. Request IDs make retries idempotent.
 
 `save` and `checkpoint` additionally accept:
 
@@ -139,16 +149,19 @@ Saved student reads include their long recovery code and current short code. Rou
 | `POST /account/confirm-email` | One-use signed `token`, expires in 24 hours; atomically changes email and login identity. |
 | `POST /rosters/{id}/reset-batch` | Roster manager; 1–200 `student_ids`, `confirm_shared_reset: true`; replaces shared-account passwords and returns one-time plaintext `credentials` with `Cache-Control: no-store`. |
 | `POST /deliveries/{id}/exit` | Student session plus SEB proof when required; returns the configured quit URL only when no bound attempt is running/paused/saving. |
-| `GET /attempts/{id}/review` | Delivery owner; optional grading `session` and archived `version`; complete locked responses, answer keys, student annotations, grading metadata and response anchors. Does not bind a student session. |
-| `PATCH /attempts/{id}/grading` | Delivery owner; submitted/current version only; requires exact `submission_version` and `grading_revision`. Accepts per-question `grades`, `teacher_markings`, `private_notes` and `teacher_review_flags`; stale writes return 409. |
+| `GET /attempts/{id}/review` | Requires `view_work`; optional grading `session` and archived `version`; complete locked responses, answer keys, student annotations, grading metadata and response anchors. Does not bind a student session. |
+| `PATCH /attempts/{id}/grading` | Requires `grade_work`; submitted/current version only; requires exact `submission_version` and `grading_revision`. Accepts per-question `grades`, `teacher_markings`, `private_notes` and `teacher_review_flags`; stale writes return 409. |
 | `POST /deliveries/{id}/grading-sessions` | Creates named or `anonymous: true` grading context with stable candidate labels/order. |
 | `GET/PATCH /grading-sessions/{id}` | Owner session metadata/queues; PATCH `anonymous` changes identity mode; `refresh: true` appends new attempts while preserving candidate labels/order. Review/export requests carry its ID to preserve anonymous presentation. |
 | `GET/POST /deliveries/{id}/exports` | GET lists the latest 20 unexpired jobs without snapshots; an anonymous `session` filters identifying exports. POST accepts `kind: reports|recovery`, `format: individual|combined|zip|csv`, optional selected `attempt_ids` (omit for all), grading `session`, single archived `version`, IANA `timezone`, and `include_qr` for recovery PDF cards. Returns 202 with job metadata. |
 | `GET/POST /exports/{id}` | Owner job state/progress; POST `action: cancel|retry`. Files and snapshots expire after one hour. |
-| `GET /exports/{id}/download` | Owner-only, ready and unexpired; private no-store file response. |
+| `GET /exports/{id}/download` | Job creator with current export permission, ready and unexpired; private no-store file response. |
 
 Attempt commands additionally accept `reopen` with `minutes: 1..1440` or `untimed: true`, and `release_result`. Reopen archives an immutable submission snapshot, increments `submission_version`, clears current grades/teacher markings, and returns the same attempt to saved/locked state. `results_withheld` prevents revised results appearing through a previously released delivery until explicitly released again after grading. Existing answers and student annotations remain intact. Active-account conflicts are refused per selected attempt.
 
 Teacher markings are question-ID maps containing an exact server `anchor`, `strokes`, and optional text `highlights`. A stroke has an ID, `tool: pen|highlighter|rectangle|ellipse|arrow`, a supported color, normalized width, and normalized `[x,y]` points. Bounds, size, allowed keys and geometry are validated; arbitrary SVG/HTML is not accepted. Anchors bind to immutable question content, answers, rich documents and submission version. Student reads include teacher markings only after result release, with private anchors blanked; they never include private notes or history snapshots.
 
 QR redemption additionally accepts `results_only: true`; this rejects unsubmitted attempts before consuming the ticket or binding a session. Camera scanning performs decoding locally and submits the same ticket/code APIs as manual recovery. It accepts only the current delivery at the current or server-declared public origin.
+
+
+Student `live` and `save` may include advisory `battery: {level: 0..100, charging: boolean}` or both null for unavailable. Malformed telemetry is ignored without blocking answers. It does not change the answer/control revision. Authorized proctor rows include battery level, charging and last-read time. Low/critical warnings are deduplicated and permission-filtered in the inbox. The browser coalesces these readings onto existing requests, normally no more than once per minute.

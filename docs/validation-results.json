@@ -503,5 +503,239 @@
       "Real SMTP delivery not exercised.",
       "Prior 200-student load measurements retained; no new load run for this presentation change."
     ]
+  },
+  "sharing_inbox_device_ui": {
+    "date": "2026-12-07",
+    "backend": {
+      "postgresql_tests": 151,
+      "passed": true,
+      "sqlite_tests": 151,
+      "sqlite_skipped": 2,
+      "migration_drift": false
+    },
+    "frontend": {
+      "tests": 64,
+      "passed": true,
+      "typescript_and_production_build": true
+    },
+    "http_sharing": {
+      "passed": true,
+      "delivery_id": "4bfd90f8-e152-4266-b1af-3caa4cd68fe3",
+      "attempt_id": "bddcbe1f-c8e5-448b-88f5-d7ab02cb81f4",
+      "test_id": 9,
+      "invitations": "acceptance and delegated access verified",
+      "battery": "20/10% advisory thresholds reached authorized inbox",
+      "work_integrity": true,
+      "shared_grading_and_pdf": true,
+      "revoke_and_self_leave": true
+    },
+    "http_smoke": {
+      "passed": true,
+      "delivery_id": "d877573c-5e2d-47c1-a53c-0d6ec418cc62",
+      "attempt_id": "9b01f4b1-19a5-440c-a74a-f83c589e67ad",
+      "question_types": 7,
+      "frontend_asset": "/assets/index-IXYb62nZ.js",
+      "grade": 14.0,
+      "total": 14.0
+    },
+    "seb_proofs": {
+      "passed": true,
+      "proofs": "synthetic; native app not exercised",
+      "modes": {
+        "config": {
+          "delivery_id": "b128616b-b516-47d7-827c-3d98461d74cd",
+          "attempt_id": "7443f353-4a2f-49e9-8845-a7b366e9f6bd",
+          "passed": true
+        },
+        "strict": {
+          "delivery_id": "739803f7-11ac-4b72-b734-f51c1495167e",
+          "attempt_id": "6215a04c-31f1-4593-9d65-5d891c52f799",
+          "passed": true
+        }
+      }
+    },
+    "report_integration": {
+      "passed": true,
+      "delivery_id": "ec47fb5e-8f83-4226-824b-75a14ed142d7",
+      "attempt_ids": [
+        "a30081ab-0651-4cf9-a159-8da2486dda6f",
+        "f6e453ad-88a5-4517-be0e-97260b1787f7"
+      ],
+      "question_types": 7,
+      "reopen_history": true,
+      "exports": [
+        {
+          "label": "unicode-archive",
+          "bytes": 101823,
+          "path": "/tmp/exatest-inbox-complete-reports/unicode-archive.pdf",
+          "passed": true,
+          "pages": 6
+        },
+        {
+          "label": "anonymous-combined",
+          "bytes": 197707,
+          "path": "/tmp/exatest-inbox-complete-reports/anonymous-combined.pdf",
+          "passed": true,
+          "pages": 10
+        },
+        {
+          "label": "individual-reports",
+          "bytes": 156341,
+          "path": "/tmp/exatest-inbox-complete-reports/individual-reports.zip",
+          "passed": true,
+          "individual_pdfs": 2
+        },
+        {
+          "label": "scores",
+          "bytes": 219,
+          "path": "/tmp/exatest-inbox-complete-reports/scores.csv",
+          "passed": true
+        },
+        {
+          "label": "recovery-cards",
+          "bytes": 148155,
+          "path": "/tmp/exatest-inbox-complete-reports/recovery-cards.pdf",
+          "passed": true,
+          "pages": 2
+        }
+      ]
+    },
+    "adaptive_refresh_load": {
+      "students": 200,
+      "quiet_refreshes": 600,
+      "previous_quiet_refreshes": 3000,
+      "quiet_refresh_reduction": 0.8,
+      "acknowledged_saves": 1200,
+      "verified_submissions": 200,
+      "autosave_p95_seconds": 0.3537800419726409,
+      "max_control_detection_seconds": {
+        "start": 9.9733435040107,
+        "pause_class": 7.980122379027307,
+        "resume_class": 4.969636210997123
+      }
+    },
+    "concurrent_test_load_observation": {
+      "autosave_p95_seconds": 1.1588102919631638,
+      "threshold_passed": false,
+      "context": "First capacity run overlapped PostgreSQL test-database creation and HTTP/PDF integration checks. All work was retained. Isolated repeat passed at 0.354 seconds p95."
+    },
+    "environment": "Isolated local HTTP Docker stack: PostgreSQL 17, Caddy, four Gunicorn workers/four threads; fictional teacher/student accounts. Native Chrome on macOS; 390px responsive preview.",
+    "browser_verified": [
+      "Inbox icon/unread count, structured notification cards, invitation filter and explicit pending Accept/Decline controls with actor name/email.",
+      "Delivery Sharing tab, accepted/pending statuses, presets and grouped advanced permissions, owner/sharing attribution and recipient Leave shared access.",
+      "Accepted shared proctor sees admission/pause/time/assistance controls, progress and battery, without grading/export/recovery controls or marks.",
+      "Compact actual Chrome clock and charging battery indicator (76%); eye/hidden-eye timer control.",
+      "Student chat equal tabs, plain title/close, outside-corner round resize handle with no footer strip, keyboard resize and proctor composer.",
+      "Submission confirmation appears on Check your work, disappears on question navigation and remains absent on return until a fresh Submit click.",
+      "Dark Finish & exit receipt button with equal adjacent action heights.",
+      "390px shared-delivery and attribution card contained; desktop viewport restored.",
+      "Final rebuilt owner response toolbar has aligned exports/search/Trash; recovery and report actions have equal widths and a clear gap; assistance picker icons/input align at 44px."
+    ],
+    "new_regression_coverage": [
+      "Pending acceptance, decline, revision conflicts, duplicate offers, cancel upgrade preserving accepted access.",
+      "Test/roster/delivery grants, all negative proctor/command flags, work/private-note/config/recovery/export redaction.",
+      "Delegation subset, pending delegated visibility, parent self-leave, persistent child reductions and invalid offer cancellation.",
+      "Legacy migration preservation, private 50-entry inbox pagination, read/archive and permission-filtered alerts.",
+      "Battery 20/10 thresholds, rearm, invalid/advisory readings, minute coalescing and unacknowledged retry.",
+      "Grouped disconnect/checkpoint/grading/submission alerts exclude Trash; duplicate help retry preserves read state.",
+      "Shared proctor pause/time/admission, shared grading/real PDF, ready export inbox notification, revoke worker/download and media checks."
+    ],
+    "limitations": [
+      "Battery API availability varies by native browser, OS and SEB build. Unsupported state is tested; all supported native devices were not available.",
+      "No native Windows/macOS/iPad SEB app acceptance, physical camera/QR or real SMTP verification; SEB proof checks here are synthetic.",
+      "Local capacity measurements are not HTTPS staging or production capacity guarantees."
+    ]
+  },
+  "public_home_documentation": {
+    "date": "2026-12-07",
+    "backend": {
+      "postgresql_tests": 151,
+      "passed": true,
+      "sqlite_tests": 151,
+      "sqlite_skipped": 2,
+      "schema_changes": false
+    },
+    "frontend": {
+      "vitest_tests": 69,
+      "docs_template_tests": 2,
+      "passed": true,
+      "typescript_and_production_build": true
+    },
+    "documentation": {
+      "passed": true,
+      "pages": 38,
+      "permission_flags": 47,
+      "seb_settings": 53,
+      "api_routes": 45,
+      "visual_assets": 13
+    },
+    "http_docs": {
+      "passed": true,
+      "pages": 38,
+      "docs_only_tawk": true,
+      "csp_hashes": true,
+      "same_origin_docs_framing": true,
+      "app_framing_restricted": true,
+      "docs_404": true,
+      "favicon_and_visual_assets": true
+    },
+    "api_independence": {
+      "docs_with_api_stopped": true,
+      "status": 200,
+      "api_restarted_healthy": true
+    },
+    "http_app": {
+      "passed": true,
+      "delivery_id": "013d8f24-199a-41b3-abe0-e301073ba66b",
+      "attempt_id": "15278307-8e6e-4988-bed2-c27ec9e311d4",
+      "question_types": 7,
+      "frontend_asset": "/assets/index-CzemfC9D.js",
+      "grade": 14.0,
+      "total": 14.0
+    },
+    "seb_proofs": {
+      "passed": true,
+      "proofs": "synthetic; native app not exercised",
+      "modes": {
+        "config": {
+          "delivery_id": "f7fddffc-b29f-4f30-864a-6bc80d00a410",
+          "attempt_id": "1d4cf26f-be5d-4246-b32e-c4bc578c2bb1",
+          "passed": true
+        },
+        "strict": {
+          "delivery_id": "b233507d-2cf7-4108-92bf-3e32f5631b21",
+          "attempt_id": "34f7013d-22f9-4311-9599-194f937c1bae",
+          "passed": true
+        }
+      }
+    },
+    "visuals": {
+      "real_ui_screenshots": 10,
+      "accessible_system_diagrams": 3,
+      "fictional_records": true,
+      "screenshot_provenance": "docs/assets/screens/provenance.json"
+    },
+    "source_coverage": {
+      "feature_areas": 10,
+      "inventory": "docs/feature-coverage.json",
+      "registry_drift_check": "passed"
+    },
+    "browser": "Native Chrome on macOS; desktop and 390x844 responsive preview. Fictional local classroom through Caddy HTTP.",
+    "browser_verified": [
+      "Signed-out root shows the product tour, real captures, Documentation and teacher sign-in links; signed-in root shows Your tests.",
+      "Student clock/charging battery remain compact; eye icon is inside countdown opposite clock and hiding/restoring works. Unsupported battery omission and forced-warning behavior have component tests.",
+      "Public docs navigation, full-text recovery search, Escape/focus restoration, distinct Technical section and guide deep links.",
+      "Live Tawk widget loads only in docs after docs-specific CSP; vendor suggested replies were not sent.",
+      "Workspace Help embeds docs, internal guide navigation stays in its iframe, support widget remains in that document and returning to workspace removes it.",
+      "390px product tour and docs layout remain contained; mobile navigation collapses, content is readable; viewport restored.",
+      "Print this page opens readable two-page preview with article/diagram and without nav/chat; cancelled without printing."
+    ],
+    "security_checks": "All 38 served HTML pages have exactly one initializer immediately before closing body, a matching CSP hash and self-only ancestors. App/login/help/student shells and app bundles omit Tawk; their framing restrictions remain. Docs-specific 404 and favicon/media MIME checks pass.",
+    "design_checks": "Public-page static lint: 0 FAIL/REFLEX/WARN; visual checks used CUA, not an external browser driver.",
+    "limitations": [
+      "Native SEB/device acceptance and real SMTP were not newly exercised for this UI/documentation change; synthetic proofs do not establish native acceptance.",
+      "Tawk is an external service; actual widget loading was verified, but no support message was sent.",
+      "Existing capacity measurements remain separate; no new 200-student load test was needed because this change adds static pages and does not change API polling/lifecycle."
+    ]
   }
 }

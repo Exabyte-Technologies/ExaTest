@@ -142,7 +142,7 @@ def shares(request, kind, pk):
             from django.db.models import Q
 
             rows = (
-                rows.filter(Q(recipient=user) | Q(grantor=user, active=True))
+                rows.filter(Q(recipient=user) | Q(grantor=user))
                 if "manage_sharing" in values
                 else rows.filter(recipient=user)
             )

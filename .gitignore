@@ -11,3 +11,5 @@ staticfiles/
 artifacts/
 .DS_Store
 *.tsbuildinfo
+
+frontend/.docs-dev/

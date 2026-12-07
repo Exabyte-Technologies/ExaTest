@@ -1,0 +1,139 @@
+{
+  "date": "2026-12-07",
+  "capture_css_size": [
+    1200,
+    850
+  ],
+  "records": [
+    {
+      "file": "docs/assets/screens/proctor.webp",
+      "source": "Native Chrome app screenshot via CUA",
+      "fictional": true,
+      "css_crop": [
+        120,
+        158,
+        1124,
+        836
+      ],
+      "width": 1004,
+      "height": 678
+    },
+    {
+      "file": "docs/assets/screens/statistics.webp",
+      "source": "Native Chrome app screenshot via CUA",
+      "fictional": true,
+      "css_crop": [
+        118,
+        158,
+        1126,
+        835
+      ],
+      "width": 1008,
+      "height": 677
+    },
+    {
+      "file": "docs/assets/screens/sharing.webp",
+      "source": "Native Chrome app screenshot via CUA",
+      "fictional": true,
+      "css_crop": [
+        118,
+        276,
+        1125,
+        838
+      ],
+      "width": 1007,
+      "height": 562
+    },
+    {
+      "file": "docs/assets/screens/test-editor.webp",
+      "source": "Native Chrome app screenshot via CUA",
+      "fictional": true,
+      "css_crop": [
+        118,
+        125,
+        1125,
+        820
+      ],
+      "width": 1007,
+      "height": 695
+    },
+    {
+      "file": "docs/assets/screens/grading.webp",
+      "source": "Native Chrome app screenshot via CUA",
+      "fictional": true,
+      "css_crop": [
+        143,
+        72,
+        1098,
+        782
+      ],
+      "width": 955,
+      "height": 710
+    },
+    {
+      "file": "docs/assets/screens/inbox.webp",
+      "source": "Native Chrome app screenshot via CUA",
+      "fictional": true,
+      "css_crop": [
+        118,
+        170,
+        1125,
+        785
+      ],
+      "width": 1007,
+      "height": 615
+    },
+    {
+      "file": "docs/assets/screens/student-exam.webp",
+      "source": "Native Chrome app screenshot via CUA",
+      "fictional": true,
+      "css_crop": [
+        57,
+        48,
+        1185,
+        812
+      ],
+      "width": 1128,
+      "height": 764
+    },
+    {
+      "file": "docs/assets/screens/essay.webp",
+      "source": "Native Chrome app screenshot via CUA",
+      "fictional": true,
+      "css_crop": [
+        408,
+        238,
+        1125,
+        835
+      ],
+      "width": 717,
+      "height": 597
+    },
+    {
+      "file": "docs/assets/screens/check-work.webp",
+      "source": "Native Chrome app screenshot via CUA",
+      "fictional": true,
+      "css_crop": [
+        143,
+        236,
+        1112,
+        535
+      ],
+      "width": 969,
+      "height": 299
+    },
+    {
+      "file": "docs/assets/screens/chat.webp",
+      "source": "Native Chrome app screenshot via CUA",
+      "fictional": true,
+      "css_crop": [
+        68,
+        135,
+        470,
+        636
+      ],
+      "width": 402,
+      "height": 501
+    }
+  ]
+}

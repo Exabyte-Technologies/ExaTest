@@ -32,7 +32,7 @@ The student Actions dialog groups Overview into identity, status, timing, and ac
 
 Use **Refresh queue** to include new arrivals and refresh grading status on demand. Existing candidate labels and order remain stable. The workspace does not continuously poll the delivery.
 
-Only submitted work can be marked. Active attempts show the last server-saved responses read-only; archived submission versions remain read-only. Teacher previews never bind or replace a student session.
+Review requires delivery work-viewing permission; marking and private grading notes require grading permission. Shared access must be accepted first. Only submitted work can be marked. Active attempts show the last server-saved responses read-only; archived submission versions remain read-only. Teacher previews never bind or replace a student session.
 
 Marks, feedback, private notes, and review flags share a grading revision. Saving from a stale tab returns a conflict and preserves local edits for review. Navigation warns about unsaved marking changes. Ordinary actions time out after 30 seconds so loading overlays do not remain indefinitely.
 
@@ -46,7 +46,7 @@ Formats are individual PDF, combined PDF, ZIP of individual PDFs, and score-summ
 
 Jobs expose progress, cancellation, retry, and authenticated downloads. Reopen **Recent exports for this delivery** to resume checking or download an existing job. Downloads expire after one hour; the worker removes expired files and snapshots. Interrupted rendering jobs become eligible for retry after their five-minute lease expires. Keep `export-worker` running for rendering and cleanup. This does not add a student/proctor polling stream; only an open pending-export dialog polls with increasing intervals and skips hidden-page requests.
 
-Recovery exports contain long codes, available short codes with expiry, and optionally one-use QR tickets. QR tickets expire ten minutes after generation, including while a file is being prepared. Treat these exports as credentials. Access is audited and owner-only; anonymous grading must be left before generating identifying recovery exports.
+Recovery exports contain long codes, available short codes with expiry, and optionally one-use QR tickets. QR tickets expire ten minutes after generation, including while a file is being prepared. Treat these exports as credentials. Access is audited and requires recovery-export permission; anonymous grading must be left before generating identifying recovery exports.
 
 Roster managers can select students and generate replacement passwords, then print login cards or export CSV. Existing hashes cannot be recovered. Replacement requires explicit acknowledgement that passwords change across all shared rosters. Plain passwords are returned only in the immediate no-store response, kept in page memory, and discarded on close. They are not stored for reprinting.
 

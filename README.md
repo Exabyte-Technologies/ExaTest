@@ -6,7 +6,8 @@ A Docker-hosted testing platform for teachers and students. Built with React, Ty
 
 - Verified email/password teacher accounts and password recovery.
 - Reusable individual student accounts, bulk credential generation, one-time credential exports, and password resets.
-- Explicit roster sharing between teachers, independently of test collaboration and student results.
+- Accepted invitations for test, roster and delivery sharing, with presets, granular permissions, delegation and self-removal.
+- Teacher inbox for sharing decisions, assistance, device warnings, grouped progress and completed exports.
 - Required first/last name entry with optional teacher-defined text, number, date and dropdown fields.
 - Multiple choice, multiple select, true/false, fill-in-the-blank, short answer, essay and numerical questions.
 - Question images, points, accepted answers, numerical tolerances, rubrics, question reordering, duplication and preview.
@@ -19,10 +20,17 @@ A Docker-hosted testing platform for teachers and students. Built with React, Ty
 - Device-local pending saves, post-submission recovery codes/email, one-use recovery QR links, revision-controlled autosaves and server-side deadlines.
 - Adaptive status refresh with chat deltas, save-aware polling, hidden/offline suspension and reconnect checks. See [chat and recovery](docs/CHAT-PROCTORING.md).
 - Live attempt monitoring, manual grading, teacher-controlled results release and CSV exports.
+- Compact student clock and supported-device battery indicators, with low-battery warnings. See [sharing and inbox](docs/SHARING-INBOX.md).
 
 Expanded exam tools include bulk student actions, recoverable response Trash, teacher-released saved attempts with six-digit reentry, untimed accommodations, rich essays, highlights/notes, an option eliminator, line reader, configurable timer visibility, and separate receipt/results screens. See [exam tools and attempt management](docs/EXAM-TOOLS.md).
 
 The remaining eight question types and further feature ideas are documented in [the roadmap](docs/ROADMAP.md).
+
+## Documentation
+
+Open `/docs/` for the complete public, searchable platform documentation, including teacher/student walkthroughs and a separate Technical section. The signed-out homepage links to it; workspace Help embeds the same site. Guides include fictional app screenshots and accessible lifecycle/recovery/service diagrams.
+
+Sources and navigation are in `docs/`; `npm run build --prefix frontend` builds the app and static documentation together. `npm run test:docs --prefix frontend`, `python3 tools/check_docs.py` (after build), and `DEBUG=1 .venv/bin/python tools/update_docs_reference.py --check` verify templates, links/assets and registry coverage. The documentation alone includes the configured Tawk.to support widget.
 
 ## Local development
 
