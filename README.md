@@ -32,6 +32,8 @@ Open `/docs/` for the complete public, searchable platform documentation, includ
 
 Sources and navigation are in `docs/`; `npm run build --prefix frontend` builds the app and static documentation together. `npm run test:docs --prefix frontend`, `python3 tools/check_docs.py` (after build), and `DEBUG=1 .venv/bin/python tools/update_docs_reference.py --check` verify templates, links/assets and registry coverage. The documentation alone includes the configured Tawk.to support widget.
 
+Compose mounts its Caddy configuration from `compose.yaml`, overriding the image's `deploy/Caddyfile`. After pulling documentation or proxy changes, rebuild and recreate the proxy with `docker compose up -d --build --no-deps --force-recreate proxy`. Check `/docs/` and a nested guide; missing guides must return the documentation's own 404 page. `npm run test:docs:proxy --prefix frontend` builds a disposable proxy and tests the actual Compose-mounted configuration, scoped security headers and upstream forwarding without starting or changing the installation's services.
+
 ## Local development
 
 Requires Python 3.13 and Node.js 22 or later. SQLite is used only for convenient local development; production uses PostgreSQL.
@@ -85,7 +87,7 @@ docker compose up --build -d
 docker compose exec web python manage.py bootstrap_admin admin@your-school.edu
 ```
 
-Caddy obtains HTTPS certificates. A one-shot migration service must complete before web/worker startup. The bootstrap command prompts securely for an admin password; this account is verified immediately. Other teachers use open registration with email verification.
+The base Compose configuration connects the internal HTTP proxy on port 80 to the existing external `npm` network. Configure your upstream reverse proxy to provide HTTPS and forward to `exatest-proxy:80`, preserving `X-Forwarded-Proto` and `X-Real-IP`. A one-shot migration service must complete before web/worker startup. The bootstrap command prompts securely for an admin password; this account is verified immediately. Other teachers use open registration with email verification.
 
 Only the reverse proxy exposes ports. PostgreSQL and question media use persistent Docker volumes. The worker finalizes expired attempts every five seconds; request handling also checks deadlines. No Redis, external AI, or ChatGPT accounts are required.
 

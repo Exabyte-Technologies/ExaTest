@@ -2,9 +2,11 @@
 
 ## Services and configuration
 
-`proxy` serves the React build and terminates HTTPS; `web` runs four Gunicorn workers with four threads each; `worker` finalizes deadlines; `export-worker` renders reports and cleans expired exports; `db` is PostgreSQL; `migrate` applies schema migrations before startup.
+`proxy` serves the React build and documentation over internal HTTP port 80; the upstream reverse proxy provides HTTPS through the existing external `npm` network. `web` runs four Gunicorn workers with four threads each; `worker` finalizes deadlines; `export-worker` renders reports and cleans expired exports; `db` is PostgreSQL; `migrate` applies schema migrations before startup.
 
 Required production settings are in `.env.example`. Keep `.env` out of version control. `PUBLIC_ORIGIN` is immutable for an existing SEB delivery: changing it requires new deliveries/configurations (and new Browser Exam Keys in Strict mode). Do not put an extra reverse proxy in front without reviewing forwarded-host/protocol handling. The app trusts `X-Real-IP` only with `TRUST_PROXY=1`, set by Compose, and only the internal app network should reach Gunicorn.
+
+The upstream proxy must preserve `X-Forwarded-Proto` and `X-Real-IP` when forwarding to `exatest-proxy:80`. Compose mounts its inline `caddyfile` configuration over `/etc/caddy/Caddyfile`; changing only `deploy/Caddyfile` does not change that deployment. Both configurations serve `/docs/` as static HTML with documentation-specific security headers. Keep any extra upstream CSP or framing headers from overriding these path-specific rules: the Help iframe needs same-origin documentation framing, and Tawk.to is allowed only on documentation pages.
 
 Check status:
 
@@ -46,6 +48,15 @@ If restoring into a database without existing schema, omit `--clean --if-exists`
 ## Updates
 
 Schedule maintenance outside active exams. Back up, obtain reviewed source, then run `docker compose up --build -d`. Schema migrations are versioned and forward-only. Application rollback alone may not reverse a database migration; restore the matching backup where necessary. Preserve volumes and secrets.
+
+For documentation/proxy-only changes, rebuild and recreate just that service:
+
+```sh
+docker compose up -d --build --no-deps --force-recreate proxy
+python3 tools/docs_smoke_test.py https://your-exatest-domain.example
+```
+
+Verify `/docs` redirects to `/docs/`, nested guides and search load, and an unknown guide returns a documentation 404 instead of the React application. Check workspace Help as well. Before deployment, `npm run test:docs:proxy --prefix frontend` runs the HTTP checks through the actual Compose-mounted Caddy configuration in disposable containers; it does not start the database or modify running Compose services.
 
 ## Monitoring and capacity
 

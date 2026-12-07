@@ -16,7 +16,5 @@ services:
       PUBLIC_ORIGIN: http://localhost:8080
       ALLOWED_HOSTS: localhost,127.0.0.1
   proxy:
-    environment:
-      DOMAIN: ":8080"
     ports: !override
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8080:80"

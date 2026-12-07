@@ -48,7 +48,9 @@ docker compose up --build -d
 docker compose exec web python manage.py bootstrap_admin admin@your-school.edu
 ```
 
-The bootstrap command prompts securely for a password and creates a verified operator. Other teachers register and verify email. Point DNS at the Docker host and allow ports 80/443, including UDP 443 if desired. Caddy obtains trusted certificates. Only the reverse proxy should expose public ports.
+The bootstrap command prompts securely for a password and creates a verified operator. Other teachers register and verify email. The base Compose file expects an existing external `npm` network and an upstream reverse proxy that terminates HTTPS. Forward to `exatest-proxy:80`, preserving `X-Forwarded-Proto` and `X-Real-IP`; only the upstream proxy should expose public ports.
+
+Compose mounts its Caddy configuration from `compose.yaml`, overriding the configuration built into the image. After documentation or proxy changes, run `docker compose up -d --build --no-deps --force-recreate proxy`. Confirm `/docs/`, a nested guide and workspace Help load correctly. The documentation is served directly as static pages; missing guides return a documentation 404 rather than the application shell. See [operations](../OPERATIONS.md) for deployment smoke checks and the disposable Compose proxy regression test.
 
 ## Origin and storage
 

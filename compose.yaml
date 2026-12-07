@@ -147,8 +147,25 @@ configs:
               X-Content-Type-Options nosniff
               Referrer-Policy same-origin
               Permissions-Policy "camera=(self), microphone=(self), battery=(self), geolocation=()"
-              Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'"
               -Server
+          }
+
+          @application not path /docs/*
+          header @application Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'"
+
+          redir /docs /docs/ 308
+          handle /docs/* {
+              root * /srv
+              import /etc/caddy/docs-headers.caddy
+              header Cache-Control "no-cache"
+              @missingDocs not file {path} {path}/index.html
+              handle @missingDocs {
+                  rewrite * /docs/404.html
+                  file_server {
+                      status 404
+                  }
+              }
+              file_server
           }
 
           @backend path /api/* /admin/* /static/*
