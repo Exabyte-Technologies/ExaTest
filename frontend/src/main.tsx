@@ -108,6 +108,26 @@ import {
   newQuestion,
 } from "./types";
 import "./styles.css";
+import "./question-system.css";
+import "./question-media.css";
+import {
+  isAdvanced,
+  responseCompletion,
+  richOption,
+  gradingMode,
+  questionGroups,
+  questionDescriptions,
+} from "./question-system";
+import { AdvancedResponse } from "./AdvancedResponse";
+import { OptionContent, RichOptionEditor } from "./RichOption";
+import {
+  AdvancedQuestionEditor,
+  EssayReferenceSettings,
+  GradingSettings,
+} from "./AdvancedQuestionEditor";
+import { EssayPdfSplit } from "./PdfReference";
+import { pendingMedia } from "./StudentMedia";
+import { ExamReadiness } from "./ExamReadiness";
 import {
   SebConfigurationFields,
   SebDeliverySettings,
@@ -851,6 +871,12 @@ function QuestionResponse({
   disabled = false,
   essayDocument,
   onEssayChange,
+  seed = "preview",
+  attemptId,
+  deliveryId,
+  controlRevision,
+  testId,
+  onBusy,
 }: {
   q: Question;
   value: Answer | undefined;
@@ -858,8 +884,41 @@ function QuestionResponse({
   disabled?: boolean;
   essayDocument?: EssayDocument;
   onEssayChange?: (document: EssayDocument, text: string) => void;
+  seed?: string;
+  attemptId?: string;
+  deliveryId?: string;
+  controlRevision?: number;
+  testId?: string | number;
+  onBusy?: (busy: boolean) => void;
 }) {
   const tools = useQuestionTools();
+  if (isAdvanced(q))
+    return (
+      <AdvancedResponse
+        key={q.id}
+        q={q}
+        value={value}
+        onChange={onChange}
+        disabled={disabled}
+        seed={seed}
+        attemptId={attemptId}
+        deliveryId={deliveryId}
+        controlRevision={controlRevision}
+        testId={testId}
+        onBusy={onBusy}
+      />
+    );
+  const essay = (
+    <EssayEditor
+      key={q.id}
+      document={essayDocument}
+      plain={typeof value === "string" ? value : ""}
+      disabled={disabled}
+      onChange={(doc, text) =>
+        onEssayChange ? onEssayChange(doc, text) : onChange(text)
+      }
+    />
+  );
   return (
     <div className="response">
       {q.image && (
@@ -908,10 +967,17 @@ function QuestionResponse({
                   {String.fromCharCode(65 + i)}
                 </span>
                 <span>
-                  <AnnotatedText
-                    text={option || "Untitled option"}
-                    target={"option:" + i}
-                  />
+                  {q.option_content?.[i] ? (
+                    <OptionContent
+                      value={q.option_content[i]}
+                      target={"option:" + i}
+                    />
+                  ) : (
+                    <AnnotatedText
+                      text={option || "Untitled option"}
+                      target={"option:" + i}
+                    />
+                  )}
                 </span>
               </label>
               <EliminationButton index={i} />
@@ -924,15 +990,11 @@ function QuestionResponse({
           grouped={q.type === "essay"}
         >
           {q.type === "essay" ? (
-            <EssayEditor
-              key={q.id}
-              document={essayDocument}
-              plain={typeof value === "string" ? value : ""}
-              disabled={disabled}
-              onChange={(doc, text) =>
-                onEssayChange ? onEssayChange(doc, text) : onChange(text)
-              }
-            />
+            q.reference_pdf ? (
+              <EssayPdfSplit url={q.reference_pdf}>{essay}</EssayPdfSplit>
+            ) : (
+              essay
+            )
           ) : q.type === "short" ? (
             <textarea
               disabled={disabled}
@@ -1289,6 +1351,7 @@ function TestEditor() {
                     <div className="form-row">
                       <Field label="Question type">
                         <select
+                          aria-label="Question type"
                           value={selected.type}
                           onChange={(e) =>
                             setDraft({
@@ -1301,7 +1364,11 @@ function TestEditor() {
                                       ),
                                       id: q.id,
                                       prompt: q.prompt,
-                                      points: q.points,
+                                      points: ["likert", "slider"].includes(
+                                        e.target.value,
+                                      )
+                                        ? 0
+                                        : q.points || 1,
                                       image: q.image,
                                     }
                                   : q,
@@ -1309,26 +1376,35 @@ function TestEditor() {
                             })
                           }
                         >
-                          {Object.entries(questionNames).map(([key, label]) => (
-                            <option key={key} value={key}>
-                              {label}
-                            </option>
+                          {questionGroups.map((group) => (
+                            <optgroup key={group.label} label={group.label}>
+                              {group.types.map((type) => (
+                                <option key={type} value={type}>
+                                  {questionNames[type]}
+                                </option>
+                              ))}
+                            </optgroup>
                           ))}
                         </select>
+                        <small>{questionDescriptions[selected.type]}</small>
                       </Field>
                       <Field label="Points">
                         <input
                           type="number"
-                          min="0.1"
+                          min={
+                            selected.grading_mode === "ungraded" ? "0" : "0.1"
+                          }
                           max="1000"
                           step="0.1"
                           value={selected.points}
+                          disabled={selected.grading_mode === "ungraded"}
                           onChange={(e) =>
                             update({ points: Number(e.target.value) })
                           }
                         />
                       </Field>
                     </div>
+                    <GradingSettings q={selected} change={update} />
                     <Field label="Question">
                       <textarea
                         rows={4}
@@ -1381,6 +1457,22 @@ function TestEditor() {
                         alt="Question illustration"
                       />
                     )}
+                    {isAdvanced(selected) && (
+                      <AdvancedQuestionEditor
+                        key={selected.id + selected.type}
+                        q={selected}
+                        change={update}
+                        testId={id!}
+                        disabled={!canEdit}
+                      />
+                    )}
+                    {selected.type === "essay" && (
+                      <EssayReferenceSettings
+                        q={selected}
+                        change={update}
+                        testId={id!}
+                      />
+                    )}
                     {["mcq", "multiple_select", "true_false"].includes(
                       selected.type,
                     ) && (
@@ -1418,15 +1510,26 @@ function TestEditor() {
                               }
                             />
                             <span>{String.fromCharCode(65 + i)}</span>
-                            <input
-                              aria-label={"Option " + (i + 1)}
-                              value={option}
-                              readOnly={selected.type === "true_false"}
-                              placeholder="Write an answer option"
-                              onChange={(e) =>
+                            <RichOptionEditor
+                              value={
+                                selected.option_content?.[i] ||
+                                richOption(option)
+                              }
+                              testId={id!}
+                              label={"Option " + (i + 1)}
+                              disabled={!canEdit}
+                              fixedText={selected.type === "true_false"}
+                              change={(value) =>
                                 update({
                                   options: selected.options?.map((o, k) =>
-                                    k === i ? e.target.value : o,
+                                    k === i ? value.text : o,
+                                  ),
+                                  option_content: selected.options?.map(
+                                    (o, k) =>
+                                      k === i
+                                        ? value
+                                        : selected.option_content?.[k] ||
+                                          richOption(o),
                                   ),
                                 })
                               }
@@ -1445,6 +1548,10 @@ function TestEditor() {
                                     correct: selected.correct
                                       ?.filter((k) => k !== i)
                                       .map((k) => (k > i ? k - 1 : k)),
+                                    option_content:
+                                      selected.option_content?.filter(
+                                        (_, k) => k !== i,
+                                      ),
                                   })
                                 }
                               >
@@ -1460,6 +1567,14 @@ function TestEditor() {
                             onClick={() =>
                               update({
                                 options: [...(selected.options || []), ""],
+                                ...(selected.option_content
+                                  ? {
+                                      option_content: [
+                                        ...selected.option_content,
+                                        richOption(),
+                                      ],
+                                    }
+                                  : {}),
                               })
                             }
                           >
@@ -1531,9 +1646,11 @@ function TestEditor() {
                   </fieldset>
                   <div className="editor-foot">
                     <span>
-                      {["short", "essay"].includes(selected.type)
-                        ? "Manually marked"
-                        : "Automatically marked"}
+                      {gradingMode(selected) === "ungraded"
+                        ? "Ungraded / survey"
+                        : gradingMode(selected) === "manual"
+                          ? "Teacher marked"
+                          : "Automatically marked"}
                     </span>
                     <span>
                       Changes affect this draft. Published deliveries keep their
@@ -1543,7 +1660,7 @@ function TestEditor() {
                 </>
               ) : (
                 <Empty title="What will you ask first?">
-                  <p>Choose from seven question types.</p>
+                  <p>Choose from 22 question types.</p>
                   {canEdit && (
                     <button
                       type="button"
@@ -1643,8 +1760,11 @@ function TestEditor() {
   );
 }
 function PreviewResponse({ q }: { q: Question }) {
+  const { id } = useParams();
   const [value, setValue] = useState<Answer>();
-  return <QuestionResponse q={q} value={value} onChange={setValue} />;
+  return (
+    <QuestionResponse q={q} value={value} onChange={setValue} testId={id} />
+  );
 }
 function RosterList() {
   const { data, error, reload } = useResource<Roster[]>("/rosters");
@@ -3080,6 +3200,7 @@ function StudentEntry() {
   const [err, setErr] = useState("");
   const [recovering, setRecovering] = useState(false);
   const [resuming, setResuming] = useState(true);
+  const [deviceReady, setDeviceReady] = useState(false);
   useEffect(() => {
     if (!id) return;
     let aid: string | null = null;
@@ -3265,6 +3386,14 @@ function StudentEntry() {
                         : "Start or resume test"
                     }
                     submit={async () => {
+                      if (
+                        d.requirements &&
+                        Object.values(d.requirements).some(Boolean) &&
+                        !deviceReady
+                      )
+                        throw new Error(
+                          "Complete the device check before starting this test.",
+                        );
                       accept(
                         await api<Attempt>("/deliveries/" + id + "/enter", {
                           mode,
@@ -3279,6 +3408,12 @@ function StudentEntry() {
                       setPassword("");
                     }}
                   >
+                    {d.requirements && (
+                      <ExamReadiness
+                        requirements={d.requirements}
+                        change={setDeviceReady}
+                      />
+                    )}
                     {mode === "account" ? (
                       <>
                         <Field label="Student username">
@@ -3525,6 +3660,9 @@ function ExamRunner({
   const [review, setReview] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [mediaOperations, setMediaOperations] = useState<
+    Record<string, boolean>
+  >({});
   const [conflict, setConflict] = useState<Pending | null>(null);
   const clockOffset = React.useRef(
     new Date(initial.server_time).getTime() - Date.now(),
@@ -3557,6 +3695,40 @@ function ExamRunner({
     ref.current = next;
     setA(next);
   };
+  useEffect(() => {
+    const updateAsset = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          attemptId: string;
+          asset: NonNullable<Attempt["response_assets"]>[number];
+        }>
+      ).detail;
+      if (
+        !detail ||
+        detail.attemptId !== ref.current.id ||
+        !ref.current.questions.some(
+          (q) => q.id.toLowerCase() === detail.asset.question_id.toLowerCase(),
+        )
+      )
+        return;
+      const existing = ref.current.response_assets || [];
+      if (
+        JSON.stringify(existing.find((a) => a.id === detail.asset.id)) ===
+        JSON.stringify(detail.asset)
+      )
+        return;
+      replace({
+        ...ref.current,
+        response_assets: [
+          ...existing.filter((a) => a.id !== detail.asset.id),
+          detail.asset,
+        ],
+      });
+    };
+    window.addEventListener("exatest-asset-updated", updateAsset);
+    return () =>
+      window.removeEventListener("exatest-asset-updated", updateAsset);
+  }, [initial.id]);
   useEffect(() => {
     let active = true;
     void get<Pending>(key)
@@ -3596,6 +3768,33 @@ function ExamRunner({
   const save = React.useCallback(
     async (submit = false) => {
       if (busy.current || !canAnswer() || conflict) return;
+      if (submit) {
+        const pending = (
+          await pendingMedia(ref.current.id).catch(() => [])
+        ).filter((p) => {
+          const answer = ref.current.answers[p.questionId];
+          return (
+            !p.sessionId ||
+            !answer ||
+            typeof answer !== "object" ||
+            Array.isArray(answer) ||
+            !("files" in answer) ||
+            !answer.files.includes(p.sessionId)
+          );
+        });
+        if (pending.length) {
+          setConfirm(false);
+          setReview(false);
+          const index = ref.current.questions.findIndex(
+            (q) => q.id === pending[0].questionId,
+          );
+          if (index >= 0) setIndex(index);
+          setErr(
+            "An attached response still has a device copy waiting to upload. Resume its upload or discard the device copy before submitting.",
+          );
+          return;
+        }
+      }
       busy.current = true;
       if (submit) setSubmitting(true);
       setSaveState(submit ? "Submitting…" : "Saving answers…");
@@ -3877,6 +4076,14 @@ function ExamRunner({
       if (dirtyRef.current) void save();
     }, 1700);
     window.addEventListener("online", reconnect);
+    const controlsChanged = (event: Event) => {
+      if (
+        (event as CustomEvent<{ attemptId?: string }>).detail?.attemptId ===
+        ref.current.id
+      )
+        reconnect();
+    };
+    window.addEventListener("exatest-refresh-controls", controlsChanged);
     document.addEventListener("visibilitychange", visibility);
     return () => {
       stopped = true;
@@ -3884,6 +4091,7 @@ function ExamRunner({
       window.clearTimeout(timer);
       window.clearInterval(saves);
       window.removeEventListener("online", reconnect);
+      window.removeEventListener("exatest-refresh-controls", controlsChanged);
       document.removeEventListener("visibilitychange", visibility);
     };
   }, [hydrating, refreshLive, save]);
@@ -4203,8 +4411,10 @@ function ExamRunner({
     setSaveState("Changes pending");
     persist(next);
   };
-  const answered = Object.values(a.answers).filter((v) =>
-    Array.isArray(v) ? v.length : !!v.trim(),
+  const answered = a.questions.filter(
+    (item) =>
+      responseCompletion(item, a.answers[item.id], a.response_assets) ===
+      "complete",
   ).length;
   const change = (value: Answer) => {
     if (!canAnswer()) return;
@@ -4341,9 +4551,9 @@ function ExamRunner({
           <div className="review-grid" aria-label="Question review grid">
             {a.questions.map((item, i) => {
               const response = a.answers[item.id];
-              const done = Array.isArray(response)
-                ? response.length > 0
-                : !!response?.trim();
+              const done =
+                responseCompletion(item, response, a.response_assets) ===
+                "complete";
               const flagged = a.flags.includes(item.id);
               return (
                 <button
@@ -4413,10 +4623,11 @@ function ExamRunner({
                   aria-current={index === i ? "step" : undefined}
                   className={
                     (index === i ? "current " : "") +
-                    (a.answers[item.id] !== undefined &&
-                    (Array.isArray(a.answers[item.id])
-                      ? (a.answers[item.id] as number[]).length
-                      : !!String(a.answers[item.id]).trim())
+                    (responseCompletion(
+                      item,
+                      a.answers[item.id],
+                      a.response_assets,
+                    ) === "complete"
                       ? "answered "
                       : "") +
                     (a.flags.includes(item.id) ? "flagged" : "")
@@ -4480,6 +4691,16 @@ function ExamRunner({
               <fieldset disabled={remaining === 0 || !!conflict || submitting}>
                 <QuestionResponse
                   q={q}
+                  seed={a.id}
+                  attemptId={a.id}
+                  deliveryId={a.delivery_id}
+                  controlRevision={a.control_revision}
+                  onBusy={(busy) =>
+                    setMediaOperations((current) => ({
+                      ...current,
+                      [q.id]: busy,
+                    }))
+                  }
                   value={a.answers[q.id]}
                   onChange={change}
                   disabled={remaining === 0 || !!conflict || submitting}
@@ -4528,6 +4749,9 @@ function ExamRunner({
         </div>
       )}
       {submitting && <BusyOverlay label="Submitting your test…" />}
+      {!submitting && Object.values(mediaOperations).some(Boolean) && (
+        <BusyOverlay label="Saving your attached response…" />
+      )}
       {review && confirm && (
         <section className="submission-panel" aria-label="Review submission">
           <h2>Ready to hand it in?</h2>
@@ -4671,13 +4895,13 @@ function Receipt({
         )}
         {resultsOnly && a.released ? (
           <>
-            <h2>
-              {a.score} / {a.total}
-            </h2>
+            <h2>{a.total > 0 ? `${a.score} / ${a.total}` : "Responses"}</h2>
             <p>
-              {a.grading_complete
-                ? "Final score"
-                : "Provisional score, manual grading is still in progress."}
+              {a.total === 0
+                ? "This test contains ungraded responses."
+                : a.grading_complete
+                  ? "Final score"
+                  : "Provisional score, manual grading is still in progress."}
             </p>
             {a.questions.map((q, i) => (
               <article className="result-question" key={q.id}>
@@ -4685,7 +4909,9 @@ function Receipt({
                   {i + 1}. {q.prompt}
                 </h3>
                 <p>
-                  {a.grades?.[q.id]?.score ?? "Awaiting grading"} / {q.points}
+                  {gradingMode(q) === "ungraded"
+                    ? "Ungraded response"
+                    : `${a.grades?.[q.id]?.score ?? "Awaiting grading"} / ${q.points}`}
                 </p>
                 {a.grades?.[q.id]?.feedback && <p>{a.grades[q.id].feedback}</p>}
                 <MarkingSurface
@@ -4695,7 +4921,16 @@ function Receipt({
                   change={() => {}}
                   enabled={false}
                 >
-                  <ReadOnlyResponse attempt={a} question={q} correct />
+                  <ReadOnlyResponse
+                    attempt={a}
+                    question={q}
+                    correct={
+                      !!q.key ||
+                      !!q.correct ||
+                      !!q.accepted ||
+                      q.answer !== undefined
+                    }
+                  />
                 </MarkingSurface>
                 {!!a.teacher_markings?.[q.id]?.highlights?.length && (
                   <section className="teacher-text-notes">

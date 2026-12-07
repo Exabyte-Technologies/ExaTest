@@ -6,6 +6,19 @@ All routes begin with `/api/v1`. Unsafe methods require CSRF; teacher/student an
 
 | Route | Methods |
 | --- | --- |
+| `/api/v1/coding/languages` | GET |
+| `/api/v1/tests/<int:pk>/code-runs` | POST |
+| `/api/v1/attempts/<uuid:pk>/code-runs` | POST |
+| `/api/v1/code-runs/<uuid:pk>` | GET |
+| `/api/v1/tests/<int:pk>/references` | POST |
+| `/api/v1/assets/<uuid:pk>` | GET |
+| `/api/v1/assets/<uuid:pk>/info` | GET |
+| `/api/v1/assets/<uuid:pk>/pages/<int:page>` | GET |
+| `/api/v1/attempts/<uuid:pk>/uploads` | POST |
+| `/api/v1/uploads/<uuid:pk>` | DELETE, GET, POST |
+| `/api/v1/response-assets/<uuid:pk>/content` | GET |
+| `/api/v1/response-assets/<uuid:pk>/content/info` | GET |
+| `/api/v1/response-assets/<uuid:pk>/content/pages/<int:page>` | GET |
 | `/api/v1/inbox` | GET, POST |
 | `/api/v1/inbox/<int:pk>` | PATCH |
 | `/api/v1/invitations/<uuid:pk>/decision` | POST |

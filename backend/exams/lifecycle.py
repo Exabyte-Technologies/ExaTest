@@ -67,6 +67,8 @@ def request_checkpoint(a, now):
 
 
 def settle_checkpoint(a, now, confirmed):
+    from .response_assets import seal_attempt
+    seal_attempt(a)
     a.status = "saved"
     a.saved_at = now
     a.deadline = None

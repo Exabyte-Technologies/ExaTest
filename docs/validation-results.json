@@ -737,5 +737,90 @@
       "Tawk is an external service; actual widget loading was verified, but no support message was sent.",
       "Existing capacity measurements remain separate; no new 200-student load test was needed because this change adds static pages and does not change API polling/lifecycle."
     ]
+  },
+  "expanded_question_system": {
+    "evidence_date": "2026-12-07",
+    "question_types": 22,
+    "new_types": 15,
+    "postgresql": {
+      "tests": 184,
+      "passed": 184,
+      "skipped": 0,
+      "database": "PostgreSQL 17, disposable local Docker database"
+    },
+    "sqlite": {
+      "tests": 184,
+      "passed": 182,
+      "skipped_postgresql_only": 2
+    },
+    "frontend": {
+      "tests_passed": 85,
+      "documentation_tests_passed": 2,
+      "typescript": "passed",
+      "production_build": "passed"
+    },
+    "schema": {
+      "migrations": "0010 and 0011 applied; no drift",
+      "django_system_check": "passed"
+    },
+    "docs": {
+      "pages": 43,
+      "visual_assets": 18,
+      "registered_api_routes": 58,
+      "registry_check": "passed",
+      "actual_compose_proxy": "passed"
+    },
+    "production_dependency_audit": {
+      "vulnerabilities": 0
+    },
+    "browser": {
+      "engine": "Playwright WebKit on macOS, built frontend through Caddy",
+      "verified": [
+        "All 15 new student response surfaces and 22-type teacher authoring/preview",
+        "Real file transfers, checksums and private processed audio/video playback",
+        "Real code Run through application forwarder and isolated Judge0",
+        "Interrupted upload reload/resume without retransmitting acknowledged parts; discard cancels server session",
+        "Saved option highlights/notes in read-only student-layout and all-choice teacher review",
+        "Protected server PDF page fallback with PDF.js worker intentionally blocked",
+        "Review navigation and narrow student layout",
+        "Confirmed student submission, teacher code marking, withheld keys before answer release, feedback after results release and structured results page"
+      ],
+      "capture_devices": "Explicit getUserMedia/MediaRecorder test doubles. Actual IndexedDB, transfers, FFmpeg processing and playback exercised."
+    },
+    "runner": {
+      "deployment": "Separate self-hosted Linux Judge0 CE 1.13.1 plus Isolate 2.7, cgroup v2",
+      "actual_probes": [
+        "Authentication denial",
+        "Python success",
+        "C++ compilation and success",
+        "Compilation failure",
+        "Runtime failure",
+        "CPU limit",
+        "Memory limit",
+        "Output/file limit",
+        "Network, environment and private filesystem isolation"
+      ],
+      "installed_catalog_entries": 47,
+      "all_runtimes_individually_verified": false
+    },
+    "exports": {
+      "combined_pdf_pages": 11,
+      "question_prompts_verified": 22,
+      "zip_individual_pdf": "passed",
+      "csv_score_row": "passed",
+      "visual_inspection": "All 11 pages rendered with Poppler and inspected"
+    },
+    "limits": [
+      "Native Windows/macOS/iPadOS SEB acceptance remains unverified; see docs/SEB-ACCEPTANCE.md.",
+      "Physical microphone/camera capture and mobile OS permission flows require supported devices.",
+      "No production deployment, load-capacity claim, source commit or push performed."
+    ],
+    "reproducible_tools": [
+      "tools/test_question_browser.py",
+      "tools/test_question_recovery_browser.py",
+      "tools/test_code_runner.py",
+      "tools/verify_question_exports.py",
+      "tools/test_docs_proxy.py"
+    ]
   }
 }

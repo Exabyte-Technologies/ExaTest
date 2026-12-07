@@ -6,7 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { Schema } from "prosemirror-model";
-import { EditorState, type Command } from "prosemirror-state";
+import { EditorState, Plugin, type Command } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 import {
   baseKeymap,
@@ -100,23 +100,37 @@ export const alignEssay =
   (textAlign: "left" | "center" | "right"): Command =>
   (state, dispatch) => {
     const transaction = state.tr;
-    state.doc.nodesBetween(state.selection.from, state.selection.to, (node, pos) => {
-      if (["paragraph", "heading"].includes(node.type.name))
-        transaction.setNodeMarkup(pos, undefined, { ...node.attrs, textAlign });
-    });
+    state.doc.nodesBetween(
+      state.selection.from,
+      state.selection.to,
+      (node, pos) => {
+        if (["paragraph", "heading"].includes(node.type.name))
+          transaction.setNodeMarkup(pos, undefined, {
+            ...node.attrs,
+            textAlign,
+          });
+      },
+    );
     if (dispatch) dispatch(transaction);
     return true;
   };
 export function RichContent({
   document,
   plain = "",
+  renderText,
 }: {
   document?: EssayDocument;
   plain?: string;
+  renderText?: (text: string, start: number) => ReactNode;
 }) {
+  let offset = 0;
   const render = (node: EssayDocument, key: number): ReactNode => {
     if (node.type === "text") {
-      let value: ReactNode = node.text;
+      const start = offset;
+      offset += Array.from(node.text || "").length;
+      let value: ReactNode = renderText
+        ? renderText(node.text || "", start)
+        : node.text;
       for (const mark of node.marks || []) {
         const tag = (
           { strong: "strong", em: "em", underline: "u", strike: "s" } as Record<
@@ -128,6 +142,7 @@ export function RichContent({
       }
       return <span key={key}>{value}</span>;
     }
+    if (node.type === "hard_break") offset++;
     const tag =
       (
         {
@@ -148,11 +163,18 @@ export function RichContent({
         ...(node.type === "ordered_list"
           ? { start: node.attrs?.order || 1 }
           : {}),
-        className: ["left", "center", "right"].includes(node.attrs?.textAlign || "")
+        className: ["left", "center", "right"].includes(
+          node.attrs?.textAlign || "",
+        )
           ? "essay-align-" + node.attrs?.textAlign
           : undefined,
       },
-      tag === "br" ? undefined : node.content?.map(render),
+      tag === "br"
+        ? undefined
+        : node.content?.map((child, i) => {
+            if (i && !["paragraph", "heading"].includes(node.type)) offset++;
+            return render(child, i);
+          }),
     );
   };
   return (
@@ -170,16 +192,28 @@ export function EssayEditor({
   plain,
   disabled,
   onChange,
+  toolbarVisible = true,
+  label = "Essay response",
+  compact = false,
+  fixedText = false,
+  maxLength = 50000,
 }: {
   document?: EssayDocument;
   plain: string;
   disabled?: boolean;
+  toolbarVisible?: boolean;
+  label?: string;
+  compact?: boolean;
+  fixedText?: boolean;
+  maxLength?: number;
   onChange: (doc: EssayDocument, text: string) => void;
 }) {
   const mount = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const changed = useRef(onChange);
   changed.current = onChange;
+  const fixed = useRef({ enabled: fixedText, plain, maxLength });
+  fixed.current = { enabled: fixedText, plain, maxLength };
   const [, redraw] = useState(0);
   useEffect(() => {
     if (!mount.current) return;
@@ -188,6 +222,18 @@ export function EssayEditor({
         schema: essaySchema,
         doc: essaySchema.nodeFromJSON(document || plainDocument(plain)),
         plugins: [
+          new Plugin({
+            filterTransaction: (transaction) => {
+              if (!transaction.docChanged) return true;
+              const text = documentText(
+                transaction.doc.toJSON() as EssayDocument,
+              );
+              return (
+                text.length <= fixed.current.maxLength &&
+                (!fixed.current.enabled || text === fixed.current.plain)
+              );
+            },
+          }),
           history(),
           keymap({ "Mod-z": undo, "Mod-y": redo, "Shift-Mod-z": redo }),
           keymap(baseKeymap),
@@ -195,7 +241,7 @@ export function EssayEditor({
       }),
       attributes: {
         role: "textbox",
-        "aria-label": "Essay response",
+        "aria-label": label,
         "aria-multiline": "true",
       },
       dispatchTransaction(transaction) {
@@ -264,66 +310,70 @@ export function EssayEditor({
     ["Redo", redo],
   ];
   return (
-    <div className="essay-editor">
-      <div
-        role="toolbar"
-        aria-label="Essay formatting"
-        className="editor-toolbar"
-      >
-        <select
-          aria-label="Paragraph style"
-          disabled={disabled}
-          defaultValue="paragraph"
-          onChange={(e) =>
-            run(
-              setBlockType(
-                e.target.value === "paragraph"
-                  ? essaySchema.nodes.paragraph
-                  : essaySchema.nodes.heading,
-                e.target.value === "paragraph"
-                  ? {}
-                  : { level: Number(e.target.value) },
-              ),
-            )
-          }
+    <div className={"essay-editor" + (compact ? " compact-rich-editor" : "")}>
+      {toolbarVisible && (
+        <div
+          role="toolbar"
+          aria-label="Essay formatting"
+          className="editor-toolbar"
         >
-          <option value="paragraph">Paragraph</option>
-          {[1, 2, 3].map((n) => (
-            <option key={n} value={n}>
-              Heading {n}
-            </option>
-          ))}
-        </select>
-        {buttons.map(([label, command]) => (
-          <button
-            type="button"
-            key={label}
+          <select
+            aria-label="Paragraph style"
             disabled={disabled}
-            title={label}
-            aria-label={label}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => run(command)}
+            defaultValue="paragraph"
+            onChange={(e) =>
+              run(
+                setBlockType(
+                  e.target.value === "paragraph"
+                    ? essaySchema.nodes.paragraph
+                    : essaySchema.nodes.heading,
+                  e.target.value === "paragraph"
+                    ? {}
+                    : { level: Number(e.target.value) },
+                ),
+              )
+            }
           >
-            {(
-              {
-                Bold: "B",
-                Italic: "I",
-                Underline: "U",
-                "Strike-through": "S̶",
-                "Bulleted list": "• List",
-                "Numbered list": "1. List",
-                Indent: "→",
-                Outdent: "←",
-              } as Record<string, string>
-            )[label] || label}
-          </button>
-        ))}
-      </div>
+            <option value="paragraph">Paragraph</option>
+            {[1, 2, 3].map((n) => (
+              <option key={n} value={n}>
+                Heading {n}
+              </option>
+            ))}
+          </select>
+          {buttons.map(([label, command]) => (
+            <button
+              type="button"
+              key={label}
+              disabled={disabled}
+              title={label}
+              aria-label={label}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => run(command)}
+            >
+              {(
+                {
+                  Bold: "B",
+                  Italic: "I",
+                  Underline: "U",
+                  "Strike-through": "S̶",
+                  "Bulleted list": "• List",
+                  "Numbered list": "1. List",
+                  Indent: "→",
+                  Outdent: "←",
+                } as Record<string, string>
+              )[label] || label}
+            </button>
+          ))}
+        </div>
+      )}
       <div ref={mount} />
-      <small>
-        {plain.trim() ? plain.trim().split(/\s+/).length : 0} words ·{" "}
-        {Array.from(plain).length.toLocaleString()} / 50,000 characters
-      </small>
+      {!compact && (
+        <small>
+          {plain.trim() ? plain.trim().split(/\s+/).length : 0} words ·{" "}
+          {Array.from(plain).length.toLocaleString()} / 50,000 characters
+        </small>
+      )}
     </div>
   );
 }

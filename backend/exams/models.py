@@ -270,6 +270,73 @@ class Media(models.Model):
     file = models.ImageField(upload_to="questions/%Y/%m/")
 
 
+class AuthorAsset(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    test = models.ForeignKey(Test, on_delete=models.CASCADE)
+    file = models.FileField(upload_to="references/%Y/%m/")
+    name = models.CharField(max_length=200)
+    size = models.PositiveBigIntegerField(default=0)
+    pages = models.PositiveIntegerField(default=0)
+    preview_state = models.CharField(max_length=12, default="pending")
+    preview_files = models.JSONField(default=list)
+    preview_error = models.CharField(max_length=400, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class ResponseAsset(models.Model):
+    """Private, attempt-owned attachment and its resumable upload session."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    attempt = models.ForeignKey(Attempt, on_delete=models.CASCADE, related_name="response_assets")
+    question_id = models.UUIDField()
+    kind = models.CharField(max_length=12)
+    source = models.CharField(max_length=12, default="upload")
+    name = models.CharField(max_length=200)
+    mime = models.CharField(max_length=100, blank=True)
+    state = models.CharField(max_length=12, default="uploading")
+    byte_limit = models.PositiveBigIntegerField()
+    received = models.PositiveBigIntegerField(default=0)
+    next_part = models.PositiveIntegerField(default=0)
+    file = models.FileField(upload_to="responses/%Y/%m/", blank=True)
+    playback = models.FileField(upload_to="playback/%Y/%m/", blank=True)
+    duration = models.FloatField(null=True)
+    error = models.CharField(max_length=400, blank=True)
+    metadata = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class ResponsePart(models.Model):
+    upload = models.ForeignKey(ResponseAsset, on_delete=models.CASCADE, related_name="parts")
+    number = models.PositiveIntegerField()
+    size = models.PositiveIntegerField()
+    digest = models.CharField(max_length=64)
+    file = models.FileField(upload_to="upload-parts/%Y/%m/")
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["upload", "number"], name="unique_response_part")]
+
+
+class CodeRun(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    attempt = models.ForeignKey(Attempt, null=True, on_delete=models.CASCADE, related_name="code_runs")
+    teacher = models.ForeignKey(Teacher, null=True, on_delete=models.CASCADE)
+    question_id = models.UUIDField()
+    control_revision = models.PositiveIntegerField(default=0)
+    source_hash = models.CharField(max_length=64)
+    source = models.TextField()
+    stdin = models.TextField(blank=True)
+    language = models.JSONField()
+    state = models.CharField(max_length=12, default="queued")
+    result = models.JSONField(default=dict)
+    claimed_at = models.DateTimeField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["state", "created_at"])]
+
+
 class AuditEvent(models.Model):
     actor = models.ForeignKey(Teacher, null=True, on_delete=models.SET_NULL)
     action = models.CharField(max_length=100)

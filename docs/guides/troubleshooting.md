@@ -38,4 +38,4 @@ Ask the operator to check the export worker, storage/fonts and logs for renderin
 
 ## Can I use every question type from the roadmap?
 
-No. The seven current types are listed in [question types](questions.md). Roadmap ideas, native SEB acceptance and production capacity must not be inferred from a browser screenshot or a synthetic proof check.
+The 22 implemented types are listed in [question types](questions.md). Roadmap ideas, native SEB acceptance and production capacity must not be inferred from a browser screenshot or a synthetic proof check.

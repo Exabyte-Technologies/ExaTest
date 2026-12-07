@@ -9,6 +9,8 @@ media/
 staticfiles/
 .coverage
 artifacts/
+deploy/runner/.env
+deploy/runner/judge0.conf
 .DS_Store
 *.tsbuildinfo
 

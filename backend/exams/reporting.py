@@ -27,18 +27,18 @@ COLORS = {
     "pink": "#d9559a",
     "black": "#211d19",
 }
-QUESTION_NAMES = {
-    "mcq": "Multiple choice",
-    "multiple_select": "Multiple select",
-    "true_false": "True or false",
-    "blank": "Fill in the blank",
-    "short": "Short answer",
-    "essay": "Essay",
-    "numerical": "Numerical input",
-}
+from .question_system import NAMES as QUESTION_NAMES
+from .question_system import NEW_TYPES, annotation_targets, grading_mode, response_summary
 CSS = """
 .report-question{break-inside:avoid}.response-paper.compact{min-height:0}
 *{box-sizing:border-box}body{font-family:'Exa Sans',sans-serif;color:#211d19;font-size:14px;line-height:1.6;margin:0}h1{font-size:26px;line-height:1.2}h2{font-size:19px;line-height:1.4}h3{font-size:16px}p{margin:4px 0 16px;line-height:1.6}.student{break-before:page}.student:first-child{break-before:auto}.report-header{border-bottom:2px solid #211d19;padding-bottom:16px;margin-bottom:20px}.report-meta{display:flex;gap:24px;flex-wrap:wrap;color:#655e56}.report-question{padding:0 0 20px;margin-bottom:24px;border-bottom:1px solid #ccc}.report-question h2{break-after:avoid}.response-paper{position:relative;width:720px;min-height:240px;padding:16px;background:white;font-family:'Exa Sans',sans-serif;font-size:14px;line-height:1.6}.response-paper p{margin:4px 0 16px;line-height:1.6}.written-response{overflow-wrap:anywhere}.plain-response{white-space:pre-wrap}.question-image{max-width:100%;max-height:380px;object-fit:contain;display:block;margin:0 auto 16px}.readonly-options{display:grid;gap:10px}.readonly-option{display:flex;gap:12px;align-items:center;border:1px solid #cfc9c1;border-radius:8px;padding:12px;min-height:62px;background:white;break-inside:avoid}.readonly-option>span:nth-child(2){flex:1}.readonly-letter{display:inline-flex;align-items:center;justify-content:center;border:1px solid #9b958e;border-radius:50%;width:28px;height:28px;flex-shrink:0;font-weight:600}.response-selected{background:#f0e9df;border:2px solid #5f5145;padding:11px}.response-correct{box-shadow:inset 4px 0 #27834a;border-color:#27834a}.choice-markers{display:grid;gap:2px;text-align:right;width:110px;min-height:34px;align-content:center}.choice-markers small{font-size:11px;color:#514b44}.teacher-ink{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.feedback{border-left:4px solid #27834a;background:#f2f5ee;padding:12px;margin-top:12px;white-space:pre-wrap}.answer-key,.student-notes{padding:10px;background:#f4f0ea;white-space:pre-wrap}.highlight-note{border-left:3px solid #aaa;padding-left:12px;margin-top:8px}.provisional{background:#fff1cf;padding:12px;border:1px solid #a87c18}.credential{border:1px dashed #aaa;border-radius:12px;padding:20px;margin:16px 0;break-inside:avoid}.credential code{display:block;overflow-wrap:anywhere;font-size:13px}.credential img{width:180px}.essay-align-left{text-align:left}.essay-align-center{text-align:center}.essay-align-right{text-align:right}mark{background:#ffe996}.highlight-green{background:#c8eacb}.highlight-blue{background:#cae3ff}.highlight-pink{background:#f6d0e6}
+"""
+CSS += """
+.report-option-content{flex:1;overflow-wrap:anywhere}.option-image{display:block;max-width:220px;max-height:150px;object-fit:contain;margin:8px 0}
+.report-component{padding:12px;margin:12px 0;border:1px solid #d7cfc5;border-radius:8px}.report-pair{display:flex;gap:16px;align-items:center;padding:10px;border-bottom:1px solid #d7cfc5}.report-pair>div{flex:1}
+.report-response-table{border-collapse:collapse;width:100%;margin:14px 0}.report-response-table th,.report-response-table td{border:1px solid #c9bfb2;padding:9px;text-align:left}.report-response-table th{background:#f6f1e9}.report-response-table small{display:block;color:#3e6849}
+.report-hot-text{border-radius:3px;padding:2px}.report-hot-text.response-selected{background:#f1d49a}.report-hot-text.response-correct{outline:1px solid #27834a}.report-code{white-space:pre-wrap;overflow-wrap:anywhere;font-family:monospace;padding:12px;background:#f6f1e9}
+.report-student-drawing{position:relative;width:100%;background:#fff;border:1px solid #c9bfb2}.report-student-drawing>svg{position:absolute;inset:0;width:100%;height:100%}.report-correct-regions{position:absolute;inset:0;width:100%;height:100%}.report-hotspot{position:relative;display:inline-block;max-width:100%}.report-hotspot>img{display:block;max-width:100%;max-height:420px}.report-hotspot>svg{position:absolute;inset:0;width:100%;height:100%}.report-hotspot-marker{position:absolute;transform:translate(-50%,-50%);width:24px;height:24px;border-radius:50%;background:#211d19;color:white;text-align:center;line-height:24px;border:2px solid white}.report-reference{border:1px solid #c9bfb2;padding:12px;margin-bottom:16px;background:#faf7f2}
 """
 
 
@@ -144,21 +144,31 @@ def image_data(path):
 def answer_surface(data, q):
     answer = data["answers"].get(q["id"], "")
     content = ""
-    if q.get("image"):
+    if q.get("image") and q["type"] != "hotspot" and not (q["type"] == "drawing" and q.get("config", {}).get("background") == q["image"]):
         content += f'<img class="question-image" src="{image_data(q["image"])}" alt="Question illustration">'
-    if q.get("options"):
+    if q["type"] in NEW_TYPES:
+        from .report_questions import structured_surface
+        content += structured_surface(data, q)
+    elif q.get("options"):
         content += '<div class="readonly-options">'
         for i, option in enumerate(q["options"]):
             selected = isinstance(answer, list) and i in answer
             correct = i in q.get("correct", [])
+            formatted = q.get("option_content", [])
+            body = rich(formatted[i]["document"]) if i < len(formatted) and formatted[i].get("document") else esc(option)
+            if i < len(formatted) and formatted[i].get("image"):
+                body += f'<img class="option-image" src="{image_data(formatted[i]["image"])}" alt="{esc(formatted[i].get("alt", ""))}">'
             content += (
-                f'<div class="readonly-option {"response-selected" if selected else ""} {"response-correct" if correct else ""}"><span class="readonly-letter">{chr(65+i)}</span><span>{esc(option)}</span><span class="choice-markers">'
+                f'<div class="readonly-option {"response-selected" if selected else ""} {"response-correct" if correct else ""}"><span class="readonly-letter">{chr(65+i)}</span><span>{body}</span><span class="choice-markers">'
                 + ("<small>Student selected</small>" if selected else "")
                 + ("<small>Correct answer</small>" if correct else "")
                 + "</span></div>"
             )
         content += "</div>"
     else:
+        if q.get("reference_pdf"):
+            from .report_questions import reference_surface
+            content += reference_surface(q["reference_pdf"])
         document = data.get("essay_documents", {}).get(q["id"])
         content += (
             '<div class="written-response"><div class="rich-content">'
@@ -203,7 +213,7 @@ def report_body(data, kind):
         grade = grades.get(q["id"], {})
         mark = grade.get("score")
         result += (
-            f'<article class="report-question"><h2>{i+1}. {esc(q["prompt"])}</h2><p>{QUESTION_NAMES[q["type"]]} · {"Ungraded" if mark is None else format(mark, "g")} / {q["points"]:g} points</p>'
+            f'<article class="report-question"><h2>{i+1}. {esc(q["prompt"])}</h2><p>{QUESTION_NAMES[q["type"]]} · {"Ungraded response (excluded from totals)" if grading_mode(q) == "ungraded" else ("Awaiting grading" if mark is None else format(mark, "g")) + " / " + format(q["points"], "g") + " points"}</p>'
             + answer_surface(data, q)
         )
         key = q.get("accepted") or ([q["answer"]] if "answer" in q else [])
@@ -227,18 +237,10 @@ def report_body(data, kind):
                 + "</p>"
             )
         for h in note.get("highlights", []):
-            text = (
-                q["prompt"]
-                if h["target"] == "prompt"
-                else q.get("options", [])[int(h["target"].split(":")[1])]
-            )
+            text = annotation_targets(q).get(h["target"], "")
             result += f'<div class="highlight-note"><strong>Student highlight</strong> <mark class="highlight-{esc(h["color"])}">{esc(text[h["start"]:h["end"]])}</mark> {esc(h.get("note", ""))}</div>'
         answer = data["answers"].get(q["id"], "")
-        text = (
-            "; ".join(q["options"][n] for n in answer)
-            if isinstance(answer, list)
-            else str(answer)
-        )
+        text = response_summary(q, answer)
         for h in (
             data.get("teacher_markings", {}).get(q["id"], {}).get("highlights", [])
         ):

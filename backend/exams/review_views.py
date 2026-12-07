@@ -176,11 +176,8 @@ def validate_markings(value, data):
         if not isinstance(highlights, list) or len(highlights) > 100:
             raise ValidationError("Use at most 100 response highlights per question.")
         answer = data["answers"].get(qid, "")
-        response = (
-            "; ".join(questions[qid]["options"][n] for n in answer)
-            if isinstance(answer, list)
-            else str(answer)
-        )
+        from .question_system import response_summary
+        response = response_summary(questions[qid], answer)
         for h in highlights:
             if (
                 not isinstance(h, dict)

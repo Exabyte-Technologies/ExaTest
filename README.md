@@ -9,8 +9,8 @@ A Docker-hosted testing platform for teachers and students. Built with React, Ty
 - Accepted invitations for test, roster and delivery sharing, with presets, granular permissions, delegation and self-removal.
 - Teacher inbox for sharing decisions, assistance, device warnings, grouped progress and completed exports.
 - Required first/last name entry with optional teacher-defined text, number, date and dropdown fields.
-- Multiple choice, multiple select, true/false, fill-in-the-blank, short answer, essay and numerical questions.
-- Question images, points, accepted answers, numerical tolerances, rubrics, question reordering, duplication and preview.
+- 22 question types: choices, Text answers, paragraph blanks, rich essays/PDF references, numbers, dropdowns, ordering, hotspots, matching, tables/scales, classification, hot text, drawing, coding, private files and audio/video.
+- Rich option text/images, opt-in formatting, private answer keys/rubrics, exact or component partial credit, ungraded surveys, reordering, duplication and preview.
 - Immutable delivery snapshots, schedules, timers, per-student accommodations and retakes.
 - Website-managed SEB settings, generated `.seb` files and Config Keys, Automatic verification without manual keys, and optional Strict build verification.
 - SEB-required or browser-permitted deliveries, launch links, revision-controlled configuration downloads and settings locked after students begin.
@@ -24,7 +24,7 @@ A Docker-hosted testing platform for teachers and students. Built with React, Ty
 
 Expanded exam tools include bulk student actions, recoverable response Trash, teacher-released saved attempts with six-digit reentry, untimed accommodations, rich essays, highlights/notes, an option eliminator, line reader, configurable timer visibility, and separate receipt/results screens. See [exam tools and attempt management](docs/EXAM-TOOLS.md).
 
-The remaining eight question types and further feature ideas are documented in [the roadmap](docs/ROADMAP.md).
+The expanded system includes resumable checksummed media uploads, compatible PDF/playback processing, and an optional isolated coding runner. Start with [question guides](docs/guides/questions.md), [question service operations](docs/guides/question-services.md) and the [runner setup](deploy/runner/README.md). Further ideas are in [the roadmap](docs/ROADMAP.md).
 
 ## Documentation
 
@@ -36,14 +36,14 @@ Compose mounts its Caddy configuration from `compose.yaml`, overriding the image
 
 ## Local development
 
-Requires Python 3.13 and Node.js 22 or later. SQLite is used only for convenient local development; production uses PostgreSQL.
+Requires Python 3.13 and Node.js 24 or later (Docker builds use Node.js 26). SQLite is used only for convenient local development; production uses PostgreSQL.
 
 ```sh
 python3.13 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 npm ci --prefix frontend
 DEBUG=1 .venv/bin/python backend/manage.py migrate
-DEBUG=1 .venv/bin/python backend/manage.py seed_demo
+DEBUG=1 .venv/bin/python backend/manage.py seed_demo --expanded
 ```
 
 Run these in separate terminals:
@@ -52,6 +52,8 @@ Run these in separate terminals:
 DEBUG=1 .venv/bin/python backend/manage.py runserver 127.0.0.1:8000
 npm run dev --prefix frontend
 DEBUG=1 .venv/bin/python backend/manage.py expire_attempts --loop
+DEBUG=1 .venv/bin/python backend/manage.py process_media --loop
+DEBUG=1 .venv/bin/python backend/manage.py process_code_runs --loop
 ```
 
 Open [http://localhost:5173](http://localhost:5173). Use that hostname consistently; `PUBLIC_ORIGIN` defaults to this URL. SEB requires a trusted HTTPS origin for actual device testing, not this HTTP development server.
@@ -89,7 +91,7 @@ docker compose exec web python manage.py bootstrap_admin admin@your-school.edu
 
 The base Compose configuration connects the internal HTTP proxy on port 80 to the existing external `npm` network. Configure your upstream reverse proxy to provide HTTPS and forward to `exatest-proxy:80`, preserving `X-Forwarded-Proto` and `X-Real-IP`. A one-shot migration service must complete before web/worker startup. The bootstrap command prompts securely for an admin password; this account is verified immediately. Other teachers use open registration with email verification.
 
-Only the reverse proxy exposes ports. PostgreSQL and question media use persistent Docker volumes. The worker finalizes expired attempts every five seconds; request handling also checks deadlines. No Redis, external AI, or ChatGPT accounts are required.
+Only the reverse proxy exposes ports. PostgreSQL and question media use persistent Docker volumes. The worker finalizes expired attempts every five seconds; request handling also checks deadlines. The core app needs no Redis, external AI or ChatGPT account. The optional separate Judge0 runner includes its own Redis/PostgreSQL; configure it before enabling coding Run.
 
 Full [operations and backup instructions](docs/OPERATIONS.md), [SEB setup](docs/SEB.md), [API overview](docs/API.md), and [validation checklist](docs/VALIDATION.md) are included.
 
@@ -105,6 +107,8 @@ docker compose --env-file .env.example config --quiet
 ```
 
 Actual Windows/macOS/iOS/iPadOS SEB acceptance and the 200-student production benchmark are release gates; automated key-verification tests alone do not establish native-device compatibility or production capacity.
+
+Run the media worker with FFmpeg and Poppler installed, or use its Docker target. The optional `seed_demo --expanded` practice includes all 22 types. For local browser verification, see `tools/test_question_browser.py`; its capture devices are explicit test doubles. Real sandbox probes are in `tools/test_code_runner.py`.
 
 ## License and fonts
 

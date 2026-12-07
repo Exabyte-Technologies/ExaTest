@@ -64,6 +64,31 @@ describe("grading progress and performance", () => {
     expect(stats.median).toBe(70);
     expect([stats.minimum, stats.maximum]).toEqual([40, 100]);
   });
+  it("excludes ungraded survey items from marks, workload and question performance", () => {
+    const row = attempt("mixed");
+    const survey: Question = {
+      id: "survey",
+      type: "likert",
+      prompt: "Opinion",
+      points: 0,
+      grading_mode: "ungraded",
+      schema_version: 2,
+      config: { rows: [], columns: [] },
+    };
+    row.questions.push(survey);
+    const stats = gradingStatistics([row]);
+    expect(stats.average).toBe(100);
+    expect(stats.complete).toBe(1);
+    expect(stats.ungradedResponses).toBe(0);
+    expect(stats.performance.some((row) => row.question.id === "survey")).toBe(
+      false,
+    );
+    const ungradedOnly = gradingStatistics([
+      { ...row, questions: [survey], grades: {} },
+    ]);
+    expect(ungradedOnly.scoreCount).toBe(0);
+    expect(ungradedOnly.needsGrading).toBe(0);
+  });
   it("keeps partial grades out of overall scores but includes them in per-question samples", () => {
     const stats = gradingStatistics([
       attempt("done"),

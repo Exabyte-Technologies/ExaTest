@@ -17,7 +17,7 @@ The signed-in homepage lists accessible tests. Search by title and use **All tes
 
 ![The test editor with question and marking controls](../assets/screens/test-editor.webp "Example test authoring. Correct answers and rubrics are teacher-only definitions.")
 
-Each question has a stable ID. Renumbering changes presentation, not its saved identity. See [all seven question types](questions.md) for answer and grading behavior.
+Each question has a stable ID. Renumbering changes presentation, not its saved identity. See [all 22 question types](questions.md) for answer and grading behavior.
 
 ## Copy and archive
 

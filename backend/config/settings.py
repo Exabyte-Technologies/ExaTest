@@ -74,7 +74,7 @@ else:
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
             "NAME": BASE_DIR / "db.sqlite3",
-            "OPTIONS": {"timeout": 20},
+            "OPTIONS": {"timeout": 20, "transaction_mode": "IMMEDIATE"},
         }
     }
 AUTH_USER_MODEL = "exams.Teacher"
@@ -135,7 +135,21 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_CLASSES": ["exams.throttles.DatabaseThrottle"],
     "EXCEPTION_HANDLER": "exams.errors.exception_handler",
 }
-DATA_UPLOAD_MAX_MEMORY_SIZE = 2 * 1024 * 1024
+DATA_UPLOAD_MAX_MEMORY_SIZE = 8 * 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 
 TRUST_PROXY = os.environ.get("TRUST_PROXY", "0") == "1"
+
+# Student files remain private and must pass the attempt/state checks on each API
+# request. Operator ceilings cannot be raised by author-supplied question JSON.
+ATTEMPT_ASSET_LIMIT = int(os.environ.get("ATTEMPT_ASSET_LIMIT_MB", "500")) * 1024 * 1024
+FILE_RESPONSE_LIMIT_MB = max(1, min(25, int(os.environ.get("FILE_RESPONSE_LIMIT_MB", "25"))))
+AUDIO_RESPONSE_LIMIT_MB = max(1, min(25, int(os.environ.get("AUDIO_RESPONSE_LIMIT_MB", "25"))))
+VIDEO_RESPONSE_LIMIT_MB = max(1, min(100, int(os.environ.get("VIDEO_RESPONSE_LIMIT_MB", "100"))))
+RECORDING_LIMIT_SECONDS = max(1, min(300, int(os.environ.get("RECORDING_LIMIT_SECONDS", "300"))))
+AUTHOR_PDF_LIMIT = 25 * 1024 * 1024
+UPLOAD_CHUNK_LIMIT = 1024 * 1024
+CODE_RUNNER_URL = os.environ.get("CODE_RUNNER_URL", "").rstrip("/")
+CODE_RUNNER_TOKEN = os.environ.get("CODE_RUNNER_TOKEN", "")
+CODE_RUNNER_LANGUAGES = os.environ.get("CODE_RUNNER_LANGUAGES", "")
+CODE_RUNNER_MEMORY_KB = max(16000, min(512000, int(os.environ.get("CODE_RUNNER_MEMORY_KB", "512000"))))

@@ -8,6 +8,11 @@ import { Link } from "react-router-dom";
 import { RecoveryDetails } from "./RecoveryTools";
 import { ExportPanel } from "./ExportPanel";
 import { questionNames } from "./types";
+import {
+  responseCompletion,
+  responseSummary,
+  gradingMode,
+} from "./question-system";
 import type { Attempt, Delivery } from "./types";
 import type { LiveStudent } from "./Proctor";
 
@@ -272,8 +277,13 @@ export function StudentAttempts({
                   <small>
                     {progress[a.id]?.answered_count ??
                       a.answered_count ??
-                      Object.values(a.answers).filter((v) =>
-                        Array.isArray(v) ? v.length : v.trim(),
+                      a.questions.filter(
+                        (q) =>
+                          responseCompletion(
+                            q,
+                            a.answers[q.id],
+                            a.response_assets,
+                          ) === "complete",
                       ).length}{" "}
                     / {delivery.question_count} answered
                   </small>
@@ -624,26 +634,26 @@ function StudentActionDialog({
                     <div className="response-card-list">
                       {current.questions.map((q, i) => {
                         const value = current.answers[q.id],
-                          answered = Array.isArray(value)
-                            ? !!value.length
-                            : !!String(value ?? "").trim();
+                          state = responseCompletion(
+                            q,
+                            value,
+                            current.response_assets,
+                          ),
+                          answered = state === "complete";
                         return (
                           <article className="response-summary-card" key={q.id}>
                             <span className="question-chip">{i + 1}</span>
                             <div>
                               <small>
-                                {questionNames[q.type]} · {q.points} points
+                                {questionNames[q.type]} ·{" "}
+                                {gradingMode(q) === "ungraded"
+                                  ? "Ungraded"
+                                  : q.points + " points"}
                               </small>
                               <h4>{q.prompt}</h4>
                               <p>
-                                {answered
-                                  ? (Array.isArray(value)
-                                      ? value
-                                          .map((n) => q.options?.[n])
-                                          .join("; ")
-                                      : String(value)
-                                    ).slice(0, 180)
-                                  : "No response"}
+                                {responseSummary(q, value).slice(0, 180) ||
+                                  "No response"}
                               </p>
                             </div>
                             <span
@@ -652,11 +662,17 @@ function StudentActionDialog({
                                 (answered ? "status-ready" : "status-waiting")
                               }
                             >
-                              {current.grades?.[q.id]?.score != null
-                                ? current.grades[q.id].score + " / " + q.points
-                                : answered
-                                  ? "Answered"
-                                  : "Unanswered"}
+                              {gradingMode(q) === "ungraded"
+                                ? "Ungraded"
+                                : current.grades?.[q.id]?.score != null
+                                  ? current.grades[q.id].score +
+                                    " / " +
+                                    q.points
+                                  : answered
+                                    ? "Answered"
+                                    : state === "partial"
+                                      ? "Partly answered"
+                                      : "Unanswered"}
                             </span>
                           </article>
                         );

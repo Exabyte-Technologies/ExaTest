@@ -96,6 +96,17 @@ def apply_documents(attempt, data):
         if not isinstance(highlights, list) or len(highlights) > 100:
             raise ValidationError("Too many highlights.")
         targets = {"prompt": questions[key]["prompt"], **{f"option:{i}": value for i, value in enumerate(options)}}
+        def rich_targets(value):
+            if isinstance(value, list):
+                for item in value:
+                    rich_targets(item)
+            elif isinstance(value, dict):
+                if isinstance(value.get("id"), str) and isinstance(value.get("text"), str):
+                    targets["item:" + value["id"]] = value["text"]
+                for item in value.values():
+                    if isinstance(item, (list, dict)):
+                        rich_targets(item)
+        rich_targets(questions[key].get("config", {}))
         ids = set()
         for item in highlights:
             if not isinstance(item, dict) or set(item) - {"id", "target", "start", "end", "color", "note"}:

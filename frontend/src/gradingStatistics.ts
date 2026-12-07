@@ -1,3 +1,4 @@
+import { gradingMode } from "./question-system";
 import type { Attempt, Question } from "./types";
 
 export type QuestionPerformance = {
@@ -19,15 +20,20 @@ export function gradingStatistics(attempts: Attempt[]) {
   const complete = submitted.filter(
     (a) =>
       a.questions.length > 0 &&
-      a.questions.every((q) => scored(a.grades?.[q.id]?.score)),
+      a.questions.every(
+        (q) => gradingMode(q) === "ungraded" || scored(a.grades?.[q.id]?.score),
+      ),
   );
   const percentages = complete
     .flatMap((a) => {
-      const total = a.questions.reduce((sum, q) => sum + q.points, 0);
+      const questions = a.questions.filter(
+        (q) => gradingMode(q) !== "ungraded",
+      );
+      const total = questions.reduce((sum, q) => sum + q.points, 0);
       return total > 0
         ? [
             (100 *
-              a.questions.reduce((sum, q) => sum + a.grades![q.id].score!, 0)) /
+              questions.reduce((sum, q) => sum + a.grades![q.id].score!, 0)) /
               total,
           ]
         : [];
@@ -36,7 +42,8 @@ export function gradingStatistics(attempts: Attempt[]) {
   const questions = new Map<string, Question>();
   for (const attempt of available)
     for (const question of attempt.questions)
-      if (!questions.has(question.id)) questions.set(question.id, question);
+      if (gradingMode(question) !== "ungraded" && !questions.has(question.id))
+        questions.set(question.id, question);
   const performance: QuestionPerformance[] = Array.from(questions.values()).map(
     (question) => {
       const rows = submitted.filter((a) =>

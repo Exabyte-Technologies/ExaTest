@@ -134,6 +134,30 @@
       ],
       "width": 402,
       "height": 501
+    },
+    {
+      "file": "docs/assets/screens/matching.webp",
+      "source": "Local WebKit browser screenshot of implemented ExaTest UI",
+      "fictional": true,
+      "description": "Matching response with straight snapping connections",
+      "date": "2026-12-07",
+      "capture_note": "Coding executes in the local isolated runner. Physical SEB devices are unverified."
+    },
+    {
+      "file": "docs/assets/screens/coding.webp",
+      "source": "Local WebKit browser screenshot of implemented ExaTest UI",
+      "fictional": true,
+      "description": "Student code editor with actual isolated Run output",
+      "date": "2026-12-07",
+      "capture_note": "Coding executes in the local isolated runner. Physical SEB devices are unverified."
+    },
+    {
+      "file": "docs/assets/screens/cloze.webp",
+      "source": "Local WebKit browser screenshot of implemented ExaTest UI",
+      "fictional": true,
+      "description": "Teacher paragraph-blank configuration",
+      "date": "2026-12-07",
+      "capture_note": "Coding executes in the local isolated runner. Physical SEB devices are unverified."
     }
   ]
 }

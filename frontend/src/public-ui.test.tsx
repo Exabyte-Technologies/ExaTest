@@ -64,7 +64,7 @@ describe("student header refinements", () => {
     expect(forced).not.toContain("Time hidden");
   });
 });
-it("public tour links to real guides and teacher sign-in without claiming planned question types", () => {
+it("public tour links to real guides and teacher sign-in with the implemented question count", () => {
   const html = renderToStaticMarkup(
     <MemoryRouter>
       <PublicHome />
@@ -72,7 +72,7 @@ it("public tour links to real guides and teacher sign-in without claiming planne
   );
   expect(html).toContain('href="/docs/"');
   expect(html).toContain('href="/login"');
-  expect(html).toContain("seven question types");
+  expect(html).toContain("22 question types");
   expect(html).toContain("Documentation");
   expect(html).not.toContain("Tawk_API");
   expect(html).not.toContain("matching questions");

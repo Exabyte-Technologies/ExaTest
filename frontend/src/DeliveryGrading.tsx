@@ -154,8 +154,9 @@ export function DeliveryGrading({
             </>
           ) : (
             <Notice kind="info">
-              No fully graded submissions yet. Score summaries will appear after
-              grading is complete.
+              {stats.complete
+                ? "These submissions have no scored questions. Ungraded responses are excluded from score statistics."
+                : "No fully graded submissions yet. Score summaries will appear after grading is complete."}
             </Notice>
           )}
         </section>
@@ -163,7 +164,7 @@ export function DeliveryGrading({
           <h3 id="question-performance-title">Question performance</h3>
           <p className="muted">
             Full credit means the awarded score equals the available points,
-            including manually graded work.
+            including manually graded work. Ungraded survey items are excluded.
           </p>
           {stats.performance.length ? (
             <div

@@ -9,6 +9,9 @@ from exams.seb import make_settings, config_key
 class Command(BaseCommand):
     help = "Create labelled local demo data; never runs automatically."
 
+    def add_arguments(self, parser):
+        parser.add_argument("--expanded", action="store_true", help="Also create a labelled practice delivery for all 22 question types.")
+
     def handle(self, *args, **options):
         if not settings.DEBUG:
             raise CommandError("Demo seeding requires DEBUG=1.")
@@ -132,6 +135,44 @@ class Command(BaseCommand):
                 d.seb_settings, _ = make_settings(d)
                 d.config_key = config_key(d.seb_settings)
                 d.save()
+        if options["expanded"]:
+            from exams.question_examples import examples
+            from exams.models import Media, AuthorAsset
+            from exams.domain import validate_questions
+            from django.core.files.base import ContentFile
+            from PIL import Image, ImageDraw
+            from pypdf import PdfWriter
+            import io
+            test, created = Test.objects.get_or_create(owner=teacher, title="Expanded question practice", defaults={"description": "Local demonstration of all 22 formats. This practice delivery does not require SEB."})
+            if created:
+                image = Image.new("RGB", (800, 440), "#f8f4ed")
+                pen = ImageDraw.Draw(image)
+                pen.rectangle((160,88,320,176), fill="#27834a")
+                pen.text((175,118), "Accepted region", fill="white")
+                pen.text((35,35), "Practice diagram: place a marker in the green rectangle", fill="#211d19")
+                stream = io.BytesIO(); image.save(stream,"JPEG")
+                media = Media(test=test); media.file.save(f"{media.pk}.jpg",ContentFile(stream.getvalue()))
+                writer=PdfWriter(); writer.add_blank_page(width=400,height=550)
+                stream=io.BytesIO(); writer.write(stream)
+                reference=AuthorAsset(test=test,name="Practice reference.pdf",pages=1,size=len(stream.getvalue()))
+                reference.file.save(f"{reference.pk}.pdf",ContentFile(stream.getvalue()))
+                expanded=[]
+                for kind,(q, _) in examples().items():
+                    q["prompt"] = {"cloze":"Complete the paragraph about the solar system.","dropdown":"Choose the closest planet to the Sun.","ordering":"Arrange planets from closest to farthest from the Sun.","hotspot":"Place a marker in the green rectangle.","matching":"Connect the country with its capital.","file_upload":"Upload a short document explaining your answer.","likert":"Rate the following statement.","table":"Complete the cells: a planet and a number close to twelve.","classification":"Classify each planet using the categories.","hot_text":"Select the word red.","drawing":"Draw a plant and label its parts.","coding":"Write a program that prints 42, then run it.","audio":"Record a short explanation of photosynthesis.","video":"Record a short demonstration.","slider":"How confident are you about this topic?"}[kind]
+                    if kind=="hotspot": q["image"]=f"/api/v1/media/{media.pk}"
+                    if kind=="drawing": q["config"]["background"]=f"/api/v1/media/{media.pk}"; q["config"]["background_alt"]="A green rectangle on a blank grid"
+                    if kind in ("likert","slider"): q["grading_mode"]="ungraded";q["points"]=0
+                    expanded.append(q)
+                qs=[*questions,*expanded]
+                qs[6]["reference_pdf"]=f"/api/v1/assets/{reference.pk}"
+                validate_questions(qs,publish=True)
+                test.questions=qs;test.save()
+                version=TestVersion.objects.create(test=test,number=1,payload={"title":test.title,"description":test.description,"questions":qs})
+                delivery=Delivery.objects.create(owner=teacher,version=version,title="Expanded formats practice",entry_mode="both",roster=roster,seb_required=False,duration_minutes=120)
+                delivery.seb_settings,_=make_settings(delivery);delivery.config_key=config_key(delivery.seb_settings);delivery.save()
+            else:
+                delivery=Delivery.objects.filter(version__test=test).first()
+            self.stdout.write(f"Expanded practice: /join/{delivery.pk}" if delivery else "Expanded draft already exists.")
         self.stdout.write(
             "Demo ready. Teacher: teacher@example.com / ExampleTeacher!28"
         )

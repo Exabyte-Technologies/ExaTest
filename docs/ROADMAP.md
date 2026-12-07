@@ -1,8 +1,8 @@
 # ExaTest feature roadmap
 
-## Next question types
+## Question system
 
-Add matching, drag-and-drop, ordering/sequencing, dropdown selection, hotspot, categorization, file upload and audio/video response. Preserve the versioned question model, separate student response schemas from grading definitions, and validate each type on Windows, macOS and the Apple mobile SEB client. Include keyboard/touch alternatives for spatial interactions. Media questions require storage quotas, controlled file access, microphone/camera configuration and explicit device-readiness checks.
+The expanded 22-type system, rich options, PDF essay references, recording/file uploads and isolated coding Run are implemented in source. See [question types](guides/questions.md). Native SEB/device acceptance and operator capacity checks remain distinct from feature availability. Future assessment work includes reusable banks, equations and specialized subject formats.
 
 ## Classroom improvements
 

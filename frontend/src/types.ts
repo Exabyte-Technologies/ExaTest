@@ -1,5 +1,14 @@
 import type { AccessInfo } from "./access";
 import { newId } from "./compatibility";
+import {
+  advancedQuestionNames,
+  makeAdvancedQuestion,
+  type AdvancedQuestionType,
+  type QuestionConfig,
+  type QuestionKey,
+  type RichOption,
+  type StructuredAnswer,
+} from "./question-system";
 export type QuestionType =
   | "mcq"
   | "multiple_select"
@@ -7,7 +16,8 @@ export type QuestionType =
   | "blank"
   | "short"
   | "essay"
-  | "numerical";
+  | "numerical"
+  | AdvancedQuestionType;
 export type Question = {
   id: string;
   type: QuestionType;
@@ -21,6 +31,13 @@ export type Question = {
   case_sensitive?: boolean;
   rubric?: string;
   image?: string;
+  schema_version?: 1 | 2;
+  config?: QuestionConfig;
+  key?: QuestionKey;
+  grading_mode?: "auto" | "manual" | "ungraded";
+  partial_credit?: boolean;
+  option_content?: RichOption[];
+  reference_pdf?: string;
 };
 export type TestRecord = AccessInfo & {
   id: number;
@@ -57,6 +74,15 @@ export type InfoField = {
   options?: string[];
 };
 export type Delivery = AccessInfo & {
+  requirements?: {
+    microphone: boolean;
+    camera: boolean;
+    microphone_required: boolean;
+    camera_required: boolean;
+    file_upload: boolean;
+    pdf: boolean;
+    coding: boolean;
+  };
   public_origin?: string;
   seb_verification_mode?: "config" | "strict";
   seb_options?: import("./SebSettings").SebOptions;
@@ -93,8 +119,12 @@ export type Delivery = AccessInfo & {
   config_url?: string;
   launch_url?: string;
 };
-export type Grade = { score: number | null; feedback: string };
-export type Answer = string | number[];
+export type Grade = {
+  score: number | null;
+  feedback: string;
+  ungraded?: boolean;
+};
+export type Answer = string | number[] | StructuredAnswer;
 export type ProctorMessage = {
   id: number;
   kind: "announce" | "teacher_message" | "student_message";
@@ -187,6 +217,7 @@ export type Attempt = AccessInfo &
     last_seen: string;
     submitted_at: string | null;
     answers: Record<string, Answer>;
+    response_assets?: import("./StudentMedia").ResponseAsset[];
     answered_count?: number;
     question_count?: number;
     flags: string[];
@@ -225,20 +256,26 @@ export const questionNames: Record<QuestionType, string> = {
   mcq: "Multiple choice",
   multiple_select: "Multiple select",
   true_false: "True or false",
-  blank: "Fill in the blank",
+  blank: "Text answers",
   short: "Short answer",
   essay: "Essay",
   numerical: "Numerical input",
+  ...advancedQuestionNames,
 };
-export const newQuestion = (type: QuestionType = "mcq"): Question => ({
-  id: newId(),
-  type,
-  prompt: "",
-  points: 1,
-  ...(type === "mcq" || type === "multiple_select"
-    ? { options: ["", ""], correct: [] }
-    : {}),
-  ...(type === "true_false" ? { options: ["True", "False"], correct: [] } : {}),
-  ...(type === "blank" ? { accepted: [] } : {}),
-  ...(type === "numerical" ? { answer: "", tolerance: "0" } : {}),
-});
+export const newQuestion = (type: QuestionType = "mcq"): Question =>
+  type in advancedQuestionNames
+    ? makeAdvancedQuestion(type as AdvancedQuestionType)
+    : {
+        id: newId(),
+        type,
+        prompt: "",
+        points: 1,
+        ...(type === "mcq" || type === "multiple_select"
+          ? { options: ["", ""], correct: [] }
+          : {}),
+        ...(type === "true_false"
+          ? { options: ["True", "False"], correct: [] }
+          : {}),
+        ...(type === "blank" ? { accepted: [] } : {}),
+        ...(type === "numerical" ? { answer: "", tolerance: "0" } : {}),
+      };

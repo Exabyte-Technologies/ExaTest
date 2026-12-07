@@ -1,9 +1,11 @@
 import math, uuid
 from decimal import Decimal, InvalidOperation
 from django.utils import timezone
+from django.db import transaction
 from rest_framework.exceptions import ValidationError
+from . import question_system as questions_v2
 
-TYPES = ("mcq", "multiple_select", "true_false", "blank", "short", "essay", "numerical")
+TYPES = tuple(questions_v2.NAMES)
 
 
 def validate_questions(items, publish=False):
@@ -27,9 +29,10 @@ def validate_questions(items, publish=False):
                 r"/api/v1/media/[0-9a-f-]{36}", q["image"]
             ):
                 raise ValidationError("Use an image uploaded through ExaTest.")
-        if q["id"] in seen:
+        identity = str(uuid.UUID(q["id"]))
+        if identity in seen:
             raise ValidationError("Question identifiers must be unique.")
-        seen.add(q["id"])
+        seen.add(identity)
         if (
             not isinstance(q.get("prompt", ""), str)
             or len(q.get("prompt", "")) > 20000
@@ -39,11 +42,16 @@ def validate_questions(items, publish=False):
             raise ValidationError("Every question needs a prompt before publishing.")
         try:
             points = float(q.get("points", 1))
-            if not math.isfinite(points) or points <= 0 or points > 1000:
+            ungraded = questions_v2.grading_mode(q) == "ungraded"
+            if isinstance(q.get("points"), bool) or not math.isfinite(points) or (points < 0 if ungraded else points <= 0) or points > 1000:
                 raise ValueError()
-            q["points"] = points
+            q["points"] = 0 if ungraded else points
         except (TypeError, ValueError):
             raise ValidationError("Question points must be between 0 and 1000.")
+        if q["type"] in questions_v2.NEW_TYPES:
+            questions_v2.validate_question(q, publish)
+            continue
+        auto_key = publish and questions_v2.grading_mode(q) == "auto"
         if q["type"] in ("mcq", "multiple_select", "true_false"):
             options = (
                 ["True", "False"] if q["type"] == "true_false" else q.get("options", [])
@@ -64,23 +72,23 @@ def validate_questions(items, publish=False):
                 or len(correct) != len(set(correct))
             ):
                 raise ValidationError("Select valid correct options.")
-            if publish and (
+            if auto_key and (
                 not correct or q["type"] != "multiple_select" and len(correct) != 1
             ):
                 raise ValidationError("Choose the correct answer before publishing.")
         if (
             q["type"] == "blank"
-            and publish
+            and auto_key
             and (
                 not isinstance(q.get("accepted"), list)
                 or not q["accepted"]
                 or not all(isinstance(s, str) and s.strip() for s in q["accepted"])
             )
         ):
-            raise ValidationError("Fill-in-the-blank needs accepted answers.")
+            raise ValidationError("Text answers need accepted answers.")
         if q["type"] == "numerical":
             try:
-                if publish:
+                if auto_key:
                     if not Decimal(str(q.get("answer"))).is_finite():
                         raise ValueError()
                 tolerance = Decimal(str(q.get("tolerance", 0)))
@@ -90,22 +98,22 @@ def validate_questions(items, publish=False):
                 raise ValidationError(
                     "Provide a finite numerical answer and nonnegative tolerance."
                 )
+        questions_v2.validate_common(q, publish)
     if publish and not items:
         raise ValidationError("Add a question before publishing.")
     return items
 
 
 def public_questions(items):
-    keys = ("id", "type", "prompt", "points", "options", "image")
-    return [{key: q[key] for key in keys if key in q} for q in items]
+    return [questions_v2.public_question(q) for q in items]
 
 
 def grade(attempt):
     result = {}
     for q in attempt.delivery.version.payload["questions"]:
         answer = attempt.answers.get(q["id"])
-        if q["type"] in ("short", "essay"):
-            result[q["id"]] = {"score": None, "feedback": ""}
+        if q["type"] in questions_v2.NEW_TYPES or questions_v2.grading_mode(q) != "auto":
+            result[q["id"]] = questions_v2.grade_question(q, answer)
             continue
         correct = False
         if q["type"] in ("mcq", "multiple_select", "true_false"):
@@ -129,13 +137,20 @@ def grade(attempt):
     return result
 
 
+@transaction.atomic
 def finish(attempt):
+    locked = type(attempt).all_objects.select_for_update(of=("self",)).only("status").get(pk=attempt.pk)
+    if locked.status == "submitted":
+        attempt.refresh_from_db()
+        return attempt
     if attempt.status == "running":
+        from .response_assets import seal_attempt
+        seal_attempt(attempt)
         attempt.status = "submitted"
         attempt.submitted_at = min(timezone.now(), attempt.deadline) if attempt.deadline else timezone.now()
         attempt.grades = grade(attempt)
         attempt.revision += 1
-        attempt.save(update_fields=["status", "submitted_at", "grades", "revision"])
+        attempt.save(update_fields=["status", "submitted_at", "grades", "revision", "answers"])
     return attempt
 
 
@@ -147,7 +162,9 @@ def validate_answers(answers, questions):
         q = by_id.get(key)
         if not q:
             raise ValidationError("Unknown question.")
-        if q["type"] in ("mcq", "multiple_select", "true_false"):
+        if q["type"] in questions_v2.NEW_TYPES:
+            questions_v2.validate_answer(q, value)
+        elif q["type"] in ("mcq", "multiple_select", "true_false"):
             if (
                 not isinstance(value, list)
                 or any(

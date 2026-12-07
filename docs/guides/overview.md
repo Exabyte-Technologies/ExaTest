@@ -13,9 +13,9 @@ ExaTest is an open source platform for creating tests, delivering them to studen
 
 ## What is available
 
-The current platform includes seven question types, reusable student accounts, required-name entry with custom information fields, timed and untimed delivery, website-managed SEB configuration, unified starts, live proctor controls, student working tools, checkpoint/recovery workflows, accepted sharing invitations, grading and report exports.
+The current platform includes 22 question types, reusable student accounts, required-name entry with custom information fields, timed and untimed delivery, website-managed SEB configuration, unified starts, live proctor controls, student working tools, checkpoint/recovery workflows, accepted sharing invitations, grading and report exports.
 
-See [question types](questions.md) for exactly what can be authored. Matching, drag-and-drop, ordering, dropdown questions, hotspot, categorization, file-upload responses and recorded audio/video responses are **future work**, not current test features. See the [roadmap](../ROADMAP.md).
+See [question types](questions.md) for exactly what can be authored. Rich options, paragraph blanks, interactive arrangement, tables, drawing, coding, files and audio/video responses are available. See the [roadmap](../ROADMAP.md).
 
 ## Read examples safely
 

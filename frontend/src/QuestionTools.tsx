@@ -29,6 +29,9 @@ type Tools = {
 };
 const Context = createContext<Tools | null>(null);
 export const useQuestionTools = () => useContext(Context);
+export function ReadOnlyAnnotations({ annotation, children }: { annotation: Annotation; children: ReactNode }) {
+  return <Context.Provider value={{ annotation, change: () => undefined, select: () => undefined, eliminating: false, toggleEliminating: () => undefined, restoreChoice: () => undefined }}>{children}</Context.Provider>;
+}
 export function QuestionAnnotations({
   annotation,
   change,

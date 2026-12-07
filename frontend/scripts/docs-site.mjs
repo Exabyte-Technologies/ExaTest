@@ -213,7 +213,12 @@ export function docsPlugin() {
   return {
     name: "exatest-static-docs",
     async configureServer(server) {
-      const target = path.join(root, "frontend/.docs-dev");
+      // Each Vite server owns its output, including overlapping config restarts.
+      const target = path.join(
+        root,
+        "frontend/.docs-dev",
+        `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+      );
       let ready = buildDocs(target, { headersFile: null }),
         rebuilding;
       server.watcher.add([

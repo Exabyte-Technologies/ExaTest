@@ -39,7 +39,7 @@
       "copy/archive/restore",
       "images and points",
       "instructions and rubric",
-      "seven question types and marking",
+      "22 question types, rich options and marking",
       "preview/reorder/duplicate"
     ]
   },
@@ -178,6 +178,25 @@
       "problem-specific recovery guidance",
       "supported-device constraints",
       "implemented versus roadmap distinction"
+    ]
+  },
+  "question_services": {
+    "guides": [
+      "teachers/questions",
+      "questions/interactive",
+      "questions/essay-reference",
+      "questions/media",
+      "questions/coding",
+      "questions/operations"
+    ],
+    "features": [
+      "typed structured responses and private keys",
+      "rich option text and images",
+      "component partial credit and ungraded items",
+      "resumable protected uploads and bounded media processing",
+      "PDF split view and compatible page fallback",
+      "pinned isolated code execution",
+      "review, marking and reports for all types"
     ]
   }
 }

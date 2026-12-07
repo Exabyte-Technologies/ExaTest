@@ -26,6 +26,15 @@ x-app: &app
 
     DEBUG: "0"
     TRUST_PROXY: "1"
+    CODE_RUNNER_URL: ${CODE_RUNNER_URL:-}
+    CODE_RUNNER_TOKEN: ${CODE_RUNNER_TOKEN:-}
+    CODE_RUNNER_LANGUAGES: ${CODE_RUNNER_LANGUAGES:-}
+    CODE_RUNNER_MEMORY_KB: ${CODE_RUNNER_MEMORY_KB:-512000}
+    FILE_RESPONSE_LIMIT_MB: ${FILE_RESPONSE_LIMIT_MB:-25}
+    AUDIO_RESPONSE_LIMIT_MB: ${AUDIO_RESPONSE_LIMIT_MB:-25}
+    VIDEO_RESPONSE_LIMIT_MB: ${VIDEO_RESPONSE_LIMIT_MB:-100}
+    RECORDING_LIMIT_SECONDS: ${RECORDING_LIMIT_SECONDS:-300}
+    ATTEMPT_ASSET_LIMIT_MB: ${ATTEMPT_ASSET_LIMIT_MB:-500}
 
   volumes:
     - media:/app/media
@@ -107,6 +116,33 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  media-worker:
+    <<: *app
+    container_name: exatest-media-worker
+    build:
+      context: .
+      target: media-worker
+    command: ["python", "manage.py", "process_media", "--loop"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 1g
+    cpus: 2
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+
+  code-worker:
+    <<: *app
+    container_name: exatest-code-worker
+    command: ["python", "manage.py", "process_code_runs", "--loop"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   proxy:
     build:
       context: .
@@ -150,8 +186,10 @@ configs:
               -Server
           }
 
-          @application not path /docs/*
-          header @application Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'"
+          @application not path /docs/* /code-editor.html
+          header @application Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self'; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'"
+          @codeEditor path /code-editor.html
+          header @codeEditor Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'; frame-ancestors 'self'; form-action 'none'; base-uri 'none'"
 
           redir /docs /docs/ 308
           handle /docs/* {

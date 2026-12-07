@@ -69,7 +69,7 @@ export function PublicHome() {
               <ListChecks size={24} />
               <h3>Build the assessment</h3>
               <p>
-                Write seven question types, add images and points, and reuse
+                Write 22 question types, add images and points, and reuse
                 student accounts.
               </p>
               <a href="/docs/teachers/tests/">Create your first test</a>

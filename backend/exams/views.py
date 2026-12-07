@@ -34,8 +34,10 @@ from .models import (
     Media,
     AuditEvent,
     RecoveryTicket,
+    AuthorAsset,
 )
 from .domain import validate_questions, public_questions, finish, validate_answers
+from .question_system import asset_urls, remap_assets, completion, requirements, public_question
 from . import proctor, recovery, seb, lifecycle, access, notifications
 from .working_tools import apply_documents
 from .seb_schema import normalize_options, schema_data
@@ -162,6 +164,7 @@ def delivery_data(obj, private=False, user=None):
         "seb_verification_mode": obj.seb_verification_mode,
         "version": obj.version.number,
         "instructions": obj.version.payload.get("description", ""),
+        "requirements": requirements(obj.version.payload["questions"]),
     }
     if private:
         result.update(
@@ -190,8 +193,16 @@ def delivery_data(obj, private=False, user=None):
     return result
 
 
+def completed_attempt_count(obj):
+    states = {str(asset.pk): asset.state for asset in obj.response_assets.all()}
+    return sum(completion(q, obj.answers.get(q["id"]), states) == "complete" for q in obj.delivery.version.payload["questions"])
+
+
 def attempt_data(obj, private=False):
+    from .response_assets import asset_data
     questions = obj.delivery.version.payload["questions"]
+    attachments = list(obj.response_assets.all())
+    referenced = {ident for answer in obj.answers.values() if isinstance(answer, dict) for ident in answer.get("files", [])}
     result = {
         "id": obj.pk,
         "delivery_id": obj.delivery_id,
@@ -208,6 +219,7 @@ def attempt_data(obj, private=False):
         "answers": obj.answers,
         "essay_documents": obj.essay_documents,
         "annotations": obj.annotations,
+        "response_assets": [asset_data(asset) for asset in attachments if private or str(asset.pk) in referenced],
         "flags": obj.flags,
         "questions": public_questions(questions),
         "released": obj.delivery.released and not obj.results_withheld,
@@ -356,16 +368,10 @@ def auth(request, action):
 
 
 def validate_media_references(questions, test_id=None):
-    for question in questions:
-        if question.get("image"):
-            media_id = identifier(question["image"].rsplit("/", 1)[-1])
-            if (
-                test_id is None
-                or not Media.objects.filter(pk=media_id, test_id=test_id).exists()
-            ):
-                raise ValidationError(
-                    "Use images uploaded to this test. Copying a shared test also copies its images."
-                )
+    for url in asset_urls(questions):
+        model = AuthorAsset if url.startswith("/api/v1/assets/") else Media
+        if test_id is None or not model.objects.filter(pk=identifier(url.rsplit("/", 1)[-1]), test_id=test_id).exists():
+            raise ValidationError("Use assets uploaded to this test. Copying a shared test also copies its assets.")
 
 
 @api_view(["GET", "POST"])
@@ -418,21 +424,15 @@ def test_detail(request, pk):
             )
             questions = copy_module.deepcopy(obj.questions)
             mapping = {}
-            for question in questions:
-                url = question.get("image")
-                if url:
-                    if url not in mapping:
-                        source = get_object_or_404(
-                            Media, pk=identifier(url.rsplit("/", 1)[-1]), test=obj
-                        )
-                        clone = Media.objects.create(test=copied)
-                        with source.file.open("rb") as stream:
-                            clone.file.save(
-                                f"{clone.pk}.jpg", ContentFile(stream.read())
-                            )
-                        mapping[url] = f"/api/v1/media/{clone.pk}"
-                    question["image"] = mapping[url]
-            copied.questions = questions
+            for url in asset_urls(questions):
+                pdf = url.startswith("/api/v1/assets/")
+                model = AuthorAsset if pdf else Media
+                source = get_object_or_404(model, pk=identifier(url.rsplit("/", 1)[-1]), test=obj)
+                clone = model.objects.create(test=copied, **({"name": source.name, "size": source.size, "pages": source.pages} if pdf else {}))
+                with source.file.open("rb") as stream:
+                    clone.file.save(f"{clone.pk}.{'pdf' if pdf else 'jpg'}", ContentFile(stream.read()))
+                mapping[url] = f"/api/v1/{'assets' if pdf else 'media'}/{clone.pk}"
+            copied.questions = remap_assets(questions, mapping)
             copied.save(update_fields=["questions"])
             audit(user, "test.copy", obj.pk)
         return Response(test_data(copied, user), status=201)
@@ -608,6 +608,12 @@ def deliveries(request):
     if obj.archived:
         raise ValidationError("Restore the test before creating a delivery.")
     validate_questions(obj.questions, publish=True)
+    validate_media_references(obj.questions, obj.pk)
+    if any(q["type"] == "coding" for q in obj.questions):
+        from .coding import require_runtime
+        for q in obj.questions:
+            if q["type"] == "coding":
+                require_runtime(q["config"].get("language", {}))
     if type(data.get("allow_early_submission", True)) is not bool:
         raise ValidationError("Early submission must be a boolean.")
     start_mode = data.get("start_mode", "independent")
@@ -641,6 +647,7 @@ def deliveries(request):
     with transaction.atomic():
         obj = Test.objects.select_for_update().get(pk=obj.pk)
         validate_questions(obj.questions, publish=True)
+        validate_media_references(obj.questions, obj.pk)
         version = TestVersion.objects.create(
             test=obj,
             number=obj.versions.count() + 1,
@@ -1083,7 +1090,10 @@ def attempt_action(request, pk, action):
                 return Response(attempt_data(a), status=200 if a.status == "saved" and a.checkpoint_confirmed else 409)
             if request.data.get("revision") != a.revision or request.data.get("control_revision") != a.control_revision:
                 return Response({"detail": "A newer save exists; retain your device copy and ask your teacher.", "revision": a.revision}, status=409)
-            a.answers = validate_answers(request.data.get("answers", a.answers), a.delivery.version.payload["questions"])
+            answers = validate_answers(request.data.get("answers", a.answers), a.delivery.version.payload["questions"])
+            from .response_assets import validate_response_assets
+            validate_response_assets(a, answers)
+            a.answers = answers
             apply_documents(a, request.data)
             flags = request.data.get("flags", a.flags)
             valid_ids = {q["id"] for q in a.delivery.version.payload["questions"]}
@@ -1142,10 +1152,13 @@ def attempt_action(request, pk, action):
                 "detail": "Submission is available when your exam time ends.",
                 **proctor.live_state(a, now),
             }, status=423)
-        a.answers = validate_answers(
+        answers = validate_answers(
             request.data.get("answers", a.answers),
             a.delivery.version.payload["questions"],
         )
+        from .response_assets import validate_response_assets
+        validate_response_assets(a, answers)
+        a.answers = answers
         flags = request.data.get("flags", a.flags)
         valid_ids = {q["id"] for q in a.delivery.version.payload["questions"]}
         if not isinstance(flags, list) or not all(
@@ -1174,7 +1187,7 @@ def monitor(request, code):
                 "delivery": delivery_data(d, True, user),
                 "attempts": [
                     access.attempt_data(user, a, attempt_data(a, True))
-                    for a in (Attempt.all_objects.filter(delivery=d, deleted_at__isnull=False) if request.query_params.get("trash") == "1" else d.attempts.all()).select_related("student").order_by(
+                    for a in (Attempt.all_objects.filter(delivery=d, deleted_at__isnull=False) if request.query_params.get("trash") == "1" else d.attempts.all()).select_related("student", "delivery__version").prefetch_related("response_assets").order_by(
                         "last_name", "started_at"
                     )
                 ],
@@ -1347,7 +1360,7 @@ def media(request, pk):
         )
     if not allowed and request.user.is_authenticated:
         for delivery in Delivery.objects.filter(Q(owner=request.user) | Q(pk__in=access.visible_ids(request.user, "deliveries"))).select_related("version"):
-            if "view_work" in access.permissions(request.user, delivery) and any(q.get("image") == f"/api/v1/media/{obj.pk}" for q in delivery.version.payload["questions"]):
+            if "view_work" in access.permissions(request.user, delivery) and f"/api/v1/media/{obj.pk}" in asset_urls(delivery.version.payload["questions"]):
                 allowed = True
                 break
     if not allowed:
@@ -1359,10 +1372,7 @@ def media(request, pk):
             if (
                 proctor.state(a) == "running" and not a.blocked and (a.deadline is None or a.deadline > timezone.now())
             ) or (a.status == "submitted" and a.delivery.released and not a.results_withheld):
-                if any(
-                    q.get("image") == f"/api/v1/media/{obj.pk}"
-                    for q in a.delivery.version.payload["questions"]
-                ):
+                if f"/api/v1/media/{obj.pk}" in asset_urls([public_question(q) for q in a.delivery.version.payload["questions"]]):
                     allowed = True
                     break
     if not allowed:
@@ -1442,13 +1452,13 @@ def proctor_controls(request, code):
                     "control_revision": a.control_revision,
                     "timing_mode": a.timing_mode,
                     "last_seen": a.last_seen,
-                    "answered_count": sum(bool(v) for v in a.answers.values()),
+                    "answered_count": completed_attempt_count(a),
                     "live_state": proctor.state(a), "last_contact": a.last_contact,
                     "hand_raised_at": a.hand_raised_at if a.status in proctor.ACTIVE else None,
                     "individually_paused": a.individually_paused, "blocked": a.blocked,
                     "battery_level": a.battery_level, "battery_charging": a.battery_charging, "battery_seen_at": a.battery_seen_at,
                 }
-                for a in (Attempt.all_objects.filter(delivery=d, deleted_at__isnull=False) if request.query_params.get("trash") == "1" else d.attempts.all()).select_related("student").order_by("last_name", "started_at")
+                for a in (Attempt.all_objects.filter(delivery=d, deleted_at__isnull=False) if request.query_params.get("trash") == "1" else d.attempts.all()).select_related("student", "delivery__version").prefetch_related("response_assets").order_by("last_name", "started_at")
             ],
             "announcements": proctor.message_page(
                 d, after=chat_cursor(request.query_params.get("announcements_after")),

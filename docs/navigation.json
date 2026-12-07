@@ -51,6 +51,36 @@
       ]
     },
     {
+      "title": "Question guides",
+      "pages": [
+        {
+          "slug": "questions/interactive",
+          "source": "guides/interactive-questions.md",
+          "title": "Passages, tables and interactive answers"
+        },
+        {
+          "slug": "questions/essay-reference",
+          "source": "guides/essay-reference.md",
+          "title": "Essays with a reference PDF"
+        },
+        {
+          "slug": "questions/media",
+          "source": "guides/media-questions.md",
+          "title": "Files, audio and video"
+        },
+        {
+          "slug": "questions/coding",
+          "source": "guides/coding-questions.md",
+          "title": "Coding and isolated execution"
+        },
+        {
+          "slug": "questions/operations",
+          "source": "guides/question-services.md",
+          "title": "Operate question services"
+        }
+      ]
+    },
+    {
       "title": "Delivery and proctoring",
       "pages": [
         {

@@ -1,4 +1,4 @@
-FROM node:22-alpine AS frontend
+FROM node:26-bookworm-slim AS frontend
 WORKDIR /src/frontend
 COPY frontend/package*.json ./
 RUN npm ci --no-audit --no-fund
@@ -30,6 +30,12 @@ FROM report-base AS export-worker
 COPY --from=app --chown=exatest:exatest /app /app
 USER exatest
 CMD ["python", "manage.py", "process_exports", "--loop"]
+
+FROM python-base AS media-worker
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg poppler-utils fonts-noto-cjk && rm -rf /var/lib/apt/lists/*
+COPY --from=app --chown=exatest:exatest /app /app
+USER exatest
+CMD ["python", "manage.py", "process_media", "--loop"]
 
 FROM caddy:2-alpine AS proxy
 COPY deploy/Caddyfile /etc/caddy/Caddyfile

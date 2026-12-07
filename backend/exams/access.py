@@ -284,8 +284,10 @@ def metadata(user, obj):
 
 
 def attempt_data(user, attempt, data):
+    from .question_system import completion
     values = permissions(user, attempt.delivery)
-    data["answered_count"] = sum(bool(v) for v in attempt.answers.values())
+    states = {asset["id"]: asset["state"] for asset in data.get("response_assets", [])}
+    data["answered_count"] = sum(completion(q, attempt.answers.get(q["id"]), states) == "complete" for q in attempt.delivery.version.payload["questions"])
     data["question_count"] = len(attempt.delivery.version.payload["questions"])
     data["permissions"] = sorted(values)
     if "view_work" not in values:
@@ -301,6 +303,7 @@ def attempt_data(user, attempt, data):
             data.pop(field, None)
         data.update(
             answers={},
+            response_assets=[],
             questions=[],
             essay_documents={},
             annotations={},

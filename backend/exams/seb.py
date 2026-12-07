@@ -70,6 +70,16 @@ def make_settings(delivery, options=None):
     for modern, legacy in (("browserMediaCaptureCamera", "allowVideoCapture"), ("browserMediaCaptureMicrophone", "allowAudioCapture")):
         if modern not in options["settings"] and modern not in options["advanced"]:
             values[modern] = bool(values[legacy])
+    from .question_system import requirements
+    required = requirements(delivery.version.payload["questions"])
+    if required["microphone"]:
+        values.update(allowAudioCapture=True, browserMediaCaptureMicrophone=True)
+    if required["camera"]:
+        values.update(allowVideoCapture=True, browserMediaCaptureCamera=True)
+    if required["file_upload"]:
+        values.update(allowDownUploads=True, allowUploads=True, allowUploadsiOS=True, allowDownloads=False)
+    if required["coding"]:
+        values["URLFilterRules"].append({"active": True, "regex": False, "action": 1, "expression": f"{base}/code-editor.html"})
     values["URLFilterRules"] = (
         [
             {"active": True, "regex": False, "action": 0, "expression": url}
@@ -199,6 +209,11 @@ def verify(request, delivery):
     if not delivery.seb_required:
         return
     proof = request.data.get("seb", {}) if isinstance(request.data, dict) else {}
+    if isinstance(proof, str) and request.content_type.startswith("multipart/form-data"):
+        try:
+            proof = json.loads(proof)
+        except (ValueError, TypeError):
+            proof = None
     if not isinstance(proof, dict):
         raise PermissionDenied("Open this delivery in Safe Exam Browser to continue.")
     expected_url = f"{settings.PUBLIC_ORIGIN}/take/{delivery.id}"

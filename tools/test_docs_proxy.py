@@ -102,6 +102,18 @@ def check_proxy(image=None):
                         raise
                     time.sleep(0.1)
             result = check_docs(origin)
+            with urlopen(origin + "/code-editor.html", timeout=5) as response:
+                body = response.read().decode()
+                policy = response.headers["Content-Security-Policy"]
+                assert 'id="code-editor"' in body
+                assert "style-src 'self' 'unsafe-inline'" in policy
+                assert "script-src 'self'" in policy and "connect-src 'none'" in policy
+                assert "frame-ancestors 'self'" in policy
+            with urlopen(origin + "/take/example", timeout=5) as response:
+                policy = response.headers["Content-Security-Policy"]
+                assert "style-src 'self';" in policy and "'unsafe-inline'" not in policy
+                assert "worker-src 'self'" in policy and "media-src 'self' blob:" in policy
+            result["scoped_code_editor_policy"] = True
             req = Request(origin + "/api/v1/forwarded", headers={
                 "X-Forwarded-Proto": "https", "X-Real-IP": "198.51.100.23",
             })

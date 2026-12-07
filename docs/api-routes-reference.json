@@ -1,5 +1,85 @@
 [
   {
+    "route": "/api/v1/coding/languages",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "route": "/api/v1/tests/<int:pk>/code-runs",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/attempts/<uuid:pk>/code-runs",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/code-runs/<uuid:pk>",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "route": "/api/v1/tests/<int:pk>/references",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/assets/<uuid:pk>",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "route": "/api/v1/assets/<uuid:pk>/info",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "route": "/api/v1/assets/<uuid:pk>/pages/<int:page>",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "route": "/api/v1/attempts/<uuid:pk>/uploads",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/uploads/<uuid:pk>",
+    "methods": [
+      "DELETE",
+      "GET",
+      "POST"
+    ]
+  },
+  {
+    "route": "/api/v1/response-assets/<uuid:pk>/content",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "route": "/api/v1/response-assets/<uuid:pk>/content/info",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "route": "/api/v1/response-assets/<uuid:pk>/content/pages/<int:page>",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
     "route": "/api/v1/inbox",
     "methods": [
       "GET",

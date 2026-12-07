@@ -6,8 +6,10 @@
         Permissions-Policy "camera=(self), microphone=(self), battery=(self), geolocation=()"
         -Server
     }
-    @application not path /docs/*
-    header @application Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'"
+    @application not path /docs/* /code-editor.html
+    header @application Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self'; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'"
+    @codeEditor path /code-editor.html
+    header @codeEditor Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'; frame-ancestors 'self'; form-action 'none'; base-uri 'none'"
     redir /docs /docs/ 308
     handle /docs/* {
         root * /srv

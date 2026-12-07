@@ -9,6 +9,17 @@ import { MarkingSurface } from "./MarkingSurface";
 import { newId } from "./compatibility";
 import { Notice } from "./Notice";
 import {
+  annotationTargets,
+  gradingMode,
+  isAdvanced,
+  isStructured,
+  responseSummary,
+} from "./question-system";
+import { AdvancedReview } from "./AdvancedReview";
+import { ReadOnlyAnnotations } from "./QuestionTools";
+import { OptionContent } from "./RichOption";
+import { EssayPdfSplit } from "./PdfReference";
+import {
   questionNames,
   type Attempt,
   type Question,
@@ -16,10 +27,52 @@ import {
 } from "./types";
 
 export function responseText(a: Attempt, q: Question) {
-  const value = a.answers[q.id];
-  return Array.isArray(value)
-    ? value.map((i) => q.options?.[i] || "").join("; ")
-    : String(value ?? "");
+  return responseSummary(q, a.answers[q.id]);
+}
+function RetainedFiles({
+  attempt,
+  question,
+}: {
+  attempt: Attempt;
+  question: Question;
+}) {
+  const answer = attempt.answers[question.id];
+  const bound = isStructured(answer) && "files" in answer ? answer.files : [];
+  const files = (attempt.response_assets || []).filter(
+    (asset) => asset.question_id === question.id && !bound.includes(asset.id),
+  );
+  if (!files.length) return null;
+  return (
+    <details className="retained-response-files">
+      <summary>Other retained uploads for this question</summary>
+      <p>
+        These files are retained evidence, separate from the response currently
+        selected for grading.
+      </p>
+      {files.map((asset) => (
+        <article key={asset.id}>
+          <div>
+            <strong>{asset.name}</strong>
+            <small>
+              {asset.state} · {asset.received.toLocaleString()} acknowledged
+              bytes
+            </small>
+            {asset.error && <p>{asset.error}</p>}
+          </div>
+          {asset.url && (
+            <a
+              className="button"
+              href={asset.url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open retained original
+            </a>
+          )}
+        </article>
+      ))}
+    </details>
+  );
 }
 function MarkedText({
   text,
@@ -63,12 +116,37 @@ export function ReadOnlyResponse({
   attempt: a,
   question: q,
   correct = false,
+  studentLayout = false,
 }: {
   attempt: Attempt;
   question: Question;
   correct?: boolean;
+  studentLayout?: boolean;
 }) {
   const selected = a.answers[q.id];
+  if (isAdvanced(q))
+    return (
+      <ReadOnlyAnnotations annotation={a.annotations?.[q.id] || {}}>
+        <AdvancedReview
+          q={q}
+          value={selected}
+          correct={correct}
+          seed={a.id}
+          studentLayout={studentLayout}
+        />
+      </ReadOnlyAnnotations>
+    );
+  if (q.type === "essay" && q.reference_pdf)
+    return (
+      <EssayPdfSplit url={q.reference_pdf}>
+        <div className="written-response">
+          <RichContent
+            document={a.essay_documents?.[q.id]}
+            plain={responseText(a, q) || "No response"}
+          />
+        </div>
+      </EssayPdfSplit>
+    );
   return (
     <>
       {q.image && (
@@ -100,12 +178,22 @@ export function ReadOnlyResponse({
                   {String.fromCharCode(65 + i)}
                 </span>
                 <span>
-                  <MarkedText
-                    text={option}
-                    highlights={a.annotations?.[q.id]?.highlights?.filter(
-                      (h) => h.target === "option:" + i,
-                    )}
-                  />
+                  {q.option_content?.[i] ? (
+                    <OptionContent
+                      value={q.option_content[i]}
+                      target={"option:" + i}
+                      highlights={a.annotations?.[q.id]?.highlights?.filter(
+                        (h) => h.target === "option:" + i,
+                      )}
+                    />
+                  ) : (
+                    <MarkedText
+                      text={option}
+                      highlights={a.annotations?.[q.id]?.highlights?.filter(
+                        (h) => h.target === "option:" + i,
+                      )}
+                    />
+                  )}
                 </span>
                 <span className="choice-markers">
                   {chosen && <small>Student selected</small>}
@@ -150,10 +238,7 @@ function AnnotationSummary({
         </p>
       )}
       {note.highlights?.map((h) => {
-        const text =
-          h.target === "prompt"
-            ? q.prompt
-            : q.options?.[Number(h.target.split(":")[1])] || "";
+        const text = annotationTargets(q)[h.target] || "";
         return (
           <div className="annotation-note" key={h.id}>
             <mark className={"student-highlight " + h.color}>
@@ -206,7 +291,8 @@ function QuestionReview({
         <span className="question-chip">{index + 1}</span>
         <div>
           <small>
-            {questionNames[q.type]} · {q.points} points
+            {questionNames[q.type]} ·{" "}
+            {gradingMode(q) === "ungraded" ? "Ungraded" : q.points + " points"}
           </small>
           <h2>
             <MarkedText
@@ -222,9 +308,11 @@ function QuestionReview({
             "badge " + (grade.score == null ? "status-waiting" : "status-ready")
           }
         >
-          {grade.score == null
-            ? "Needs grading"
-            : grade.score + " / " + q.points}
+          {gradingMode(q) === "ungraded"
+            ? "Ungraded"
+            : grade.score == null
+              ? "Needs grading"
+              : grade.score + " / " + q.points}
         </span>
       </header>
       <div className="question-review-layout">
@@ -256,7 +344,12 @@ function QuestionReview({
                   });
               }}
             >
-              <ReadOnlyResponse attempt={a} question={q} correct={!student} />
+              <ReadOnlyResponse
+                attempt={a}
+                question={q}
+                correct={!student}
+                studentLayout={student}
+              />
             </div>
           </MarkingSurface>
           {!student && q.accepted && (
@@ -265,6 +358,7 @@ function QuestionReview({
           {!student && q.answer !== undefined && (
             <p className="answer-key">Correct: {q.answer}</p>
           )}
+          <RetainedFiles attempt={a} question={q} />
           <AnnotationSummary attempt={a} question={q} />
           {!!value.highlights?.length && (
             <div className="teacher-text-notes">
@@ -353,12 +447,24 @@ function QuestionReview({
           {student && (
             <details>
               <summary>Answer key</summary>
-              <p>
-                {q.correct?.map((i) => q.options?.[i]).join("; ") ||
-                  q.accepted?.join("; ") ||
-                  q.answer ||
-                  "Use the rubric for this response."}
-              </p>
+              {isAdvanced(q) && gradingMode(q) === "auto" ? (
+                <AdvancedReview
+                  q={q}
+                  value={undefined}
+                  correct
+                  seed={a.id}
+                  keyOnly
+                />
+              ) : (
+                <p>
+                  {gradingMode(q) === "ungraded"
+                    ? "Ungraded response; excluded from totals."
+                    : q.correct?.map((i) => q.options?.[i]).join("; ") ||
+                      q.accepted?.join("; ") ||
+                      q.answer ||
+                      "Use the rubric for this response."}
+                </p>
+              )}
             </details>
           )}
           <label className="field">
@@ -368,7 +474,7 @@ function QuestionReview({
               min={0}
               max={q.points}
               step="0.1"
-              disabled={!enabled}
+              disabled={!enabled || gradingMode(q) === "ungraded"}
               value={grade.score ?? ""}
               onChange={(e) =>
                 change({

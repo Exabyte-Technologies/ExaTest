@@ -1,0 +1,332 @@
+.code-question {
+  border: 1px solid #cbbfaf;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #fff;
+}
+.code-question-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  background: #f6f1e9;
+  padding: 0.7rem 1rem;
+}
+.code-question > label,
+.code-question > .button-row,
+.code-question > p {
+  margin: 1rem;
+  display: block;
+}
+.code-question > .button-row {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.code-editor-shell {
+  resize: vertical;
+  min-height: 250px;
+  height: 380px;
+  max-height: 800px;
+  overflow: hidden;
+  border-top: 1px solid #d7cfc5;
+  border-bottom: 1px solid #d7cfc5;
+}
+.code-editor-shell iframe {
+  display: block;
+  border: 0;
+  width: 100%;
+  height: 100%;
+}
+.code-editor-shell > small {
+  padding: 0.3rem 0.75rem;
+}
+.code-console {
+  border-top: 1px solid #d7cfc5;
+  background: #f8f5ef;
+  padding: 1rem;
+}
+.code-console header {
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.code-console pre,
+.code-source {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  tab-size: 4;
+}
+.code-console pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 280px;
+  overflow: auto;
+  background: #fff;
+  border: 1px solid #d7cfc5;
+  border-radius: 6px;
+  padding: 0.75rem;
+}
+.essay-pdf-split {
+  display: grid;
+  gap: 0;
+  border: 1px solid #d7cfc5;
+  border-radius: 10px;
+  overflow: hidden;
+  min-height: 480px;
+  margin: 0.75rem 0;
+}
+.essay-pdf-writing {
+  min-width: 0;
+  overflow: auto;
+  padding: 0.75rem;
+}
+.essay-pdf-writing .essay-editor {
+  height: 100%;
+}
+.essay-pdf-writing .ProseMirror {
+  min-height: 380px;
+}
+.essay-pdf-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #eee7dd;
+  cursor: col-resize;
+  touch-action: none;
+}
+.essay-pdf-divider:focus-visible {
+  outline: 2px solid #78614a;
+  outline-offset: -2px;
+}
+.pdf-viewer {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 420px;
+  background: #f4f0e9;
+}
+.pdf-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+  padding: 0.6rem;
+  border-bottom: 1px solid #d7cfc5;
+  background: #faf7f2;
+}
+.pdf-toolbar strong {
+  margin-right: auto;
+}
+.pdf-toolbar select {
+  width: auto;
+  max-width: 110px;
+  min-height: 35px;
+  padding: 0.3rem;
+}
+.pdf-toolbar .icon {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0.3rem;
+}
+.pdf-page-input {
+  display: block;
+  margin: 0;
+}
+.pdf-page-input input {
+  width: 58px;
+  min-height: 35px;
+  padding: 0.3rem;
+}
+.pdf-page-viewport {
+  flex: 1;
+  overflow: auto;
+  max-height: 700px;
+  padding: 12px;
+  text-align: center;
+}
+.pdf-page-viewport canvas {
+  display: block;
+  background: #fff;
+  margin: 0 auto;
+  box-shadow: 0 2px 10px #211d1920;
+}
+.pdf-page-viewport img {
+  display: block;
+  margin: 0 auto;
+}
+.pdf-page-text {
+  padding: 0.6rem 1rem;
+  background: #faf7f2;
+  border-top: 1px solid #d7cfc5;
+}
+.pdf-page-text p {
+  white-space: pre-wrap;
+  font-size: 0.9rem;
+  max-height: 240px;
+  overflow: auto;
+}
+.attached-reference {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  border: 1px solid #d7cfc5;
+  border-radius: 8px;
+  padding: 0.75rem;
+  margin: 0.75rem 0;
+}
+.attached-reference span {
+  flex: 1;
+}
+.author-hotspot-board {
+  touch-action: none;
+}
+.author-hotspot-regions {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.table-cell-editor-list {
+  max-height: 700px;
+  overflow: auto;
+  padding-right: 0.5rem;
+}
+.file-type-options {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+@media (max-width: 800px) {
+  .essay-pdf-split {
+    display: flex !important;
+    flex-direction: column;
+  }
+  .essay-pdf-divider {
+    display: none;
+  }
+  .pdf-page-viewport {
+    max-height: 430px;
+  }
+  .essay-pdf-writing .ProseMirror {
+    min-height: 280px;
+  }
+}
+
+.exam-readiness {
+  border: 1px solid #cbbfaf;
+  border-radius: 12px;
+  background: #faf7f2;
+  padding: 1.1rem;
+  margin: 1rem 0;
+  display: grid;
+  gap: 0.8rem;
+}
+.exam-readiness header {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+.exam-readiness h3,
+.exam-readiness p {
+  margin: 0;
+}
+.exam-readiness > button {
+  justify-self: start;
+}
+.compatible-code-editor {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-height: 250px;
+  resize: none;
+  font:
+    14px/1.6 ui-monospace,
+    monospace;
+  border: 0;
+  padding: 1rem;
+  tab-size: 4;
+}
+.response-image-preview {
+  display: block;
+  max-height: 320px;
+  max-width: 100%;
+  object-fit: contain;
+  margin: 0.75rem 0;
+}
+.correct-answer-reference {
+  background: #edf5ee;
+  border: 1px solid #b8d0bc;
+  border-radius: 8px;
+  padding: 1rem;
+  margin: 1rem 0;
+}
+.correct-answer-reference h4,
+.review-component h4 {
+  margin: 0 0 0.7rem;
+}
+.review-component {
+  padding: 1rem;
+  border: 1px solid #ded5c9;
+  border-radius: 8px;
+  margin: 0.8rem 0;
+  min-width: 0;
+}
+.review-component .correct-answer-reference {
+  margin-bottom: 0;
+}
+.review-match {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid #d5dfd3;
+}
+.coordinate-editor {
+  padding: 0.8rem;
+  border: 1px solid #ded5c9;
+  border-radius: 8px;
+  margin: 0.8rem 0;
+}
+.coordinate-editor summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.coordinate-editor input {
+  margin: 0.5rem 0;
+}
+.advanced-readonly {
+  min-width: 0;
+}
+
+.retained-response-files {
+  border: 1px solid #d7cfc5;
+  border-radius: 8px;
+  padding: 1rem;
+  margin: 1rem 0;
+  background: #faf7f2;
+}
+.retained-response-files summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.retained-response-files article {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid #ded5c9;
+}
+.retained-response-files article > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.retained-response-files small {
+  display: block;
+  color: #665b50;
+  margin-top: 0.3rem;
+}

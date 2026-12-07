@@ -72,15 +72,9 @@ def check(destination=ROOT / "frontend/dist/docs"):
         assert (
             f'`{setting["key"]}`' in text
         ), f'Undocumented SEB setting {setting["key"]}'
-    for kind in [
-        "mcq",
-        "multiple_select",
-        "true_false",
-        "blank",
-        "short",
-        "essay",
-        "numerical",
-    ]:
+    question_source = ast.parse((ROOT / "backend/exams/question_system.py").read_text())
+    names = next(ast.literal_eval(n.value) for n in question_source.body if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "NAMES" for t in n.targets))
+    for kind in names:
         assert f"`{kind}`" in text, f"Undocumented question type {kind}"
     routes = json.loads((ROOT / "docs/api-routes-reference.json").read_text())
     for route in routes:

@@ -16,6 +16,7 @@ export default defineConfig(({ mode }) => {
     // iOS SEB uses the system WebKit, including older supported iPhones/iPads.
     build: {
       rollupOptions: {
+        input: { app: "index.html", "code-editor": "code-editor.html" },
         output: {
           manualChunks: {
             "react-vendor": ["react", "react-dom", "react-router-dom"],

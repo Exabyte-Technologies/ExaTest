@@ -7,8 +7,23 @@ from exams import review_views as review
 from exams import export_views as exports
 from exams import sharing_views as sharing
 from exams import inbox_views as inbox
+from exams import response_assets as assets
+from exams import coding
 
 urlpatterns = [
+    path("api/v1/coding/languages", coding.languages),
+    path("api/v1/tests/<int:pk>/code-runs", coding.teacher_run),
+    path("api/v1/attempts/<uuid:pk>/code-runs", coding.student_run),
+    path("api/v1/code-runs/<uuid:pk>", coding.run_status),
+    path("api/v1/tests/<int:pk>/references", assets.author_pdf),
+    path("api/v1/assets/<uuid:pk>", assets.author_asset),
+    path("api/v1/assets/<uuid:pk>/info", assets.author_info),
+    path("api/v1/assets/<uuid:pk>/pages/<int:page>", assets.author_page),
+    path("api/v1/attempts/<uuid:pk>/uploads", assets.start_upload),
+    path("api/v1/uploads/<uuid:pk>", assets.upload_session),
+    path("api/v1/response-assets/<uuid:pk>/content", assets.response_content),
+    path("api/v1/response-assets/<uuid:pk>/content/info", assets.response_pdf),
+    path("api/v1/response-assets/<uuid:pk>/content/pages/<int:page>", assets.response_pdf),
     path("admin/", admin.site.urls),
     path("api/v1/inbox", inbox.inbox),
     path("api/v1/inbox/<int:pk>", inbox.detail),
