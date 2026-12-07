@@ -1,3 +1,4 @@
+import { can, commandPermission } from "./access";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { X, Search, Trash2, RefreshCw, ShieldCheck } from "lucide-react";
 import { api, ApiError } from "./api";
@@ -106,6 +107,9 @@ export function StudentAttempts({
       ? {
           ...a,
           live_state: progress[a.id].live_state,
+          battery_level: progress[a.id].battery_level,
+          battery_charging: progress[a.id].battery_charging,
+          battery_seen_at: progress[a.id].battery_seen_at,
           control_revision: progress[a.id].control_revision,
           last_seen: progress[a.id].last_seen,
         }
@@ -127,10 +131,13 @@ export function StudentAttempts({
       <div className="student-list-toolbar">
         <ExportPanel
           delivery={delivery.id}
+          permissions={delivery.permissions}
           attempts={selected.length ? selected : undefined}
         />
         <label className="field">
-          <Search size={17} /> Search student responses
+          <span className="search-label">
+            <Search size={17} /> Search student responses
+          </span>
           <input
             type="search"
             value={search}
@@ -140,6 +147,7 @@ export function StudentAttempts({
         </label>
         <button
           type="button"
+          hidden={!can(delivery, "trash") && !can(delivery, "restore")}
           aria-pressed={!!trash}
           onClick={async () => {
             setSelected([]);
@@ -263,19 +271,43 @@ export function StudentAttempts({
                   </span>
                   <small>
                     {progress[a.id]?.answered_count ??
+                      a.answered_count ??
                       Object.values(a.answers).filter((v) =>
                         Array.isArray(v) ? v.length : v.trim(),
                       ).length}{" "}
                     / {delivery.question_count} answered
+                  </small>
+                  <small
+                    title={
+                      progress[a.id]?.battery_seen_at || a.battery_seen_at
+                        ? "Reported " +
+                          date(
+                            progress[a.id]?.battery_seen_at ||
+                              a.battery_seen_at,
+                          )
+                        : "Battery reporting is unavailable"
+                    }
+                  >
+                    {(progress[a.id]?.battery_level ?? a.battery_level) == null
+                      ? "Battery unavailable"
+                      : "Battery " +
+                        (progress[a.id]?.battery_level ?? a.battery_level) +
+                        "%" +
+                        ((progress[a.id]?.battery_charging ??
+                        a.battery_charging)
+                          ? " · charging"
+                          : "")}
                   </small>
                 </td>
                 <td data-label="Last saved">
                   {date(progress[a.id]?.last_seen || a.last_seen)}
                 </td>
                 <td data-label="Marks">
-                  {a.status === "submitted"
-                    ? `${a.score ?? "—"} / ${a.total}${a.grading_complete ? "" : " (needs grading)"}`
-                    : "In progress"}
+                  {!can(delivery, "view_work")
+                    ? "—"
+                    : a.status === "submitted"
+                      ? `${a.score ?? "—"} / ${a.total}${a.grading_complete ? "" : " (needs grading)"}`
+                      : "In progress"}
                 </td>
                 <td data-label="Actions">
                   <button
@@ -338,6 +370,14 @@ function StudentActionDialog({
   );
   const [tab, setTab] = useState("overview");
   const [action, setAction] = useState("pause");
+  useEffect(() => {
+    if (!can(delivery, commandPermission[action])) {
+      const first = Object.entries(commandPermission).find(([, permission]) =>
+        can(delivery, permission),
+      );
+      if (first) setAction(first[0]);
+    }
+  }, [delivery.permissions?.join(","), action]);
   const [minutes, setMinutes] = useState(5);
   const [reopenUntimed, setReopenUntimed] = useState(false);
   const [schedule, setSchedule] = useState("");
@@ -527,18 +567,21 @@ function StudentActionDialog({
                   {current.first_name} {current.last_name}
                 </h3>
                 <div className="tabs student-detail-tabs">
-                  {["overview", "responses", "recovery", "activity"].map(
-                    (name) => (
-                      <button
-                        type="button"
-                        className={tab === name ? "selected" : ""}
-                        key={name}
-                        onClick={() => setTab(name)}
-                      >
-                        {name[0].toUpperCase() + name.slice(1)}
-                      </button>
-                    ),
-                  )}
+                  {[
+                    "overview",
+                    ...(can(delivery, "view_work") ? ["responses"] : []),
+                    ...(can(delivery, "recovery") ? ["recovery"] : []),
+                    "activity",
+                  ].map((name) => (
+                    <button
+                      type="button"
+                      className={tab === name ? "selected" : ""}
+                      key={name}
+                      onClick={() => setTab(name)}
+                    >
+                      {name[0].toUpperCase() + name.slice(1)}
+                    </button>
+                  ))}
                 </div>
                 {loading && <p role="status">Loading student details…</p>}
                 {tab === "overview" && (
@@ -575,6 +618,7 @@ function StudentActionDialog({
                     </div>
                     <ExportPanel
                       delivery={delivery.id}
+                      permissions={delivery.permissions}
                       attempts={[current.id]}
                     />
                     <div className="response-card-list">
@@ -626,11 +670,14 @@ function StudentActionDialog({
                     <p>
                       Open codes or generate a one-use QR. Access is recorded.
                     </p>
-                    <RecoveryDetails attempt={current.id} />
-                    <ExportPanel
-                      delivery={delivery.id}
-                      attempts={[current.id]}
-                    />
+                    <div className="uniform-actions">
+                      <RecoveryDetails attempt={current.id} />
+                      <ExportPanel
+                        delivery={delivery.id}
+                        permissions={delivery.permissions}
+                        attempts={[current.id]}
+                      />
+                    </div>
                   </section>
                 )}
                 {tab === "activity" && (
@@ -646,7 +693,14 @@ function StudentActionDialog({
             )}
           </div>
         </div>
-        <section className="student-command-panel">
+        <section
+          className="student-command-panel"
+          hidden={
+            !Object.values(commandPermission).some((permission) =>
+              can(delivery, permission),
+            )
+          }
+        >
           {action === "reopen" && (
             <p className="notice warning" role="status">
               This preserves the submitted work in history, withdraws this
@@ -670,11 +724,13 @@ function StudentActionDialog({
               >
                 {actions.map(([group, items]) => (
                   <optgroup key={group} label={group}>
-                    {items.map(([key, label]) => (
-                      <option key={key} value={key}>
-                        {label}
-                      </option>
-                    ))}
+                    {items
+                      .filter(([key]) => can(delivery, commandPermission[key]))
+                      .map(([key, label]) => (
+                        <option key={key} value={key}>
+                          {label}
+                        </option>
+                      ))}
                   </optgroup>
                 ))}
               </select>

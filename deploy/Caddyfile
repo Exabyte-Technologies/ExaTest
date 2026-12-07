@@ -3,7 +3,7 @@
     header {
         X-Content-Type-Options nosniff
         Referrer-Policy same-origin
-        Permissions-Policy "camera=(self), microphone=(self), geolocation=()"
+        Permissions-Policy "camera=(self), microphone=(self), battery=(self), geolocation=()"
         Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'"
         -Server
     }

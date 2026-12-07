@@ -342,7 +342,11 @@ def process_job(job):
     from queue import Queue
     from pypdf import PdfWriter
 
+    from .access import export_allowed
+
     def progress(i):
+        if not export_allowed(job):
+            raise Cancelled()
         if ExportJob.objects.filter(pk=job.pk, cancel_requested=True).exists():
             raise Cancelled()
         ExportJob.objects.filter(pk=job.pk).update(
@@ -486,15 +490,22 @@ def run_next():
             current = ExportJob.objects.select_for_update().get(pk=job.pk)
             if current.cancel_requested or timezone.now() >= current.expires_at:
                 raise Cancelled()
+            from .access import export_allowed
+            if not export_allowed(current):
+                raise Cancelled()
             current.file.save(f"{job.pk}.{extension}", ContentFile(result), save=False)
             current.status = "ready"
             current.processed = current.total
             current.save()
+            from .notifications import put
+            put(current.owner, f"export:{current.pk}", "export", "Export ready", f"Your {current.kind} export for {current.delivery.title} is ready.", "deliveries", str(current.delivery_id), required_permission="export_recovery" if current.kind == "recovery" else "export_reports")
     except Cancelled:
         ExportJob.objects.filter(pk=job.pk).update(
             status="cancelled", updated_at=timezone.now()
         )
     except Exception:
+        from .notifications import put
+        put(job.owner, f"export:{job.pk}", "export", "Export failed", f"Your {job.kind} export could not be prepared. Open exports to retry.", "deliveries", str(job.delivery_id), required_permission="export_recovery" if job.kind == "recovery" else "export_reports")
         # Exception text can contain filesystem paths or credentials. Keep failures generic.
         ExportJob.objects.filter(pk=job.pk).update(
             status="failed",

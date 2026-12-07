@@ -130,7 +130,9 @@ def confirm_email(request):
 @api_view(["POST"])
 def reset_batch(request, pk):
     user = teacher(request)
-    roster = roster_for(user, pk, manage=True)
+    roster = roster_for(user, pk)
+    from .access import require
+    require(user, roster, "reset_passwords")
     ids = request.data.get("student_ids")
     if not isinstance(ids, list) or not 1 <= len(ids) <= 200:
         raise ValidationError("Select between 1 and 200 student accounts.")

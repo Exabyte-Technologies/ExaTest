@@ -182,19 +182,21 @@ export function StudentChat({
     const clamp = () =>
       setPosition((old) => ({
         x: Math.max(
-          0,
+          8,
           Math.min(
             old.x,
             document.documentElement.clientWidth -
-              (panel.current?.offsetWidth || 340),
+              (panel.current?.offsetWidth || 340) -
+              22,
           ),
         ),
         y: Math.max(
-          0,
+          8,
           Math.min(
             old.y,
             window.innerHeight -
-              Math.min(panel.current?.offsetHeight || 450, window.innerHeight),
+              Math.min(panel.current?.offsetHeight || 450, window.innerHeight) -
+              22,
           ),
         ),
       }));
@@ -261,18 +263,20 @@ export function StudentChat({
                   event.preventDefault();
                   setPosition((old) => ({
                     x: Math.max(
-                      0,
+                      8,
                       Math.min(
                         document.documentElement.clientWidth -
-                          (panel.current?.offsetWidth || 340),
+                          (panel.current?.offsetWidth || 340) -
+                          22,
                         old.x + move[0],
                       ),
                     ),
                     y: Math.max(
-                      0,
+                      8,
                       Math.min(
                         window.innerHeight -
-                          (panel.current?.offsetHeight || 450),
+                          (panel.current?.offsetHeight || 450) -
+                          22,
                         old.y + move[1],
                       ),
                     ),
@@ -292,17 +296,20 @@ export function StudentChat({
                 if (!drag.current) return;
                 setPosition({
                   x: Math.max(
-                    0,
+                    8,
                     Math.min(
                       document.documentElement.clientWidth -
-                        (panel.current?.offsetWidth || 340),
+                        (panel.current?.offsetWidth || 340) -
+                        22,
                       drag.current.left + event.clientX - drag.current.x,
                     ),
                   ),
                   y: Math.max(
-                    0,
+                    8,
                     Math.min(
-                      window.innerHeight - (panel.current?.offsetHeight || 450),
+                      window.innerHeight -
+                        (panel.current?.offsetHeight || 450) -
+                        22,
                       drag.current.top + event.clientY - drag.current.y,
                     ),
                   ),
@@ -427,7 +434,7 @@ export function StudentChat({
                 Math.max(
                   280,
                   Math.min(
-                    document.documentElement.clientWidth - position.x - 8,
+                    document.documentElement.clientWidth - position.x - 22,
                     start.width + event.clientX - start.x,
                   ),
                 ) + "px";
@@ -435,7 +442,7 @@ export function StudentChat({
                 Math.max(
                   300,
                   Math.min(
-                    window.innerHeight - position.y - 8,
+                    window.innerHeight - position.y - 22,
                     start.height + event.clientY - start.y,
                   ),
                 ) + "px";
@@ -454,7 +461,7 @@ export function StudentChat({
                 Math.max(
                   280,
                   Math.min(
-                    document.documentElement.clientWidth - position.x,
+                    document.documentElement.clientWidth - position.x - 22,
                     el.offsetWidth +
                       (event.key === "ArrowLeft"
                         ? -20
@@ -467,7 +474,7 @@ export function StudentChat({
                 Math.max(
                   300,
                   Math.min(
-                    window.innerHeight - position.y,
+                    window.innerHeight - position.y - 22,
                     el.offsetHeight +
                       (event.key === "ArrowUp"
                         ? -20

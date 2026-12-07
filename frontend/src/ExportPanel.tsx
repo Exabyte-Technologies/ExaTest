@@ -19,21 +19,34 @@ export function ExportPanel({
   session,
   anonymous = false,
   version,
+  permissions,
 }: {
   delivery: string;
   attempts?: string[];
   session?: string;
   anonymous?: boolean;
   version?: number;
+  permissions?: string[];
 }) {
   const [includeQR, setIncludeQR] = useState(false);
   const [recent, setRecent] = useState<Job[]>([]);
   const [open, setOpen] = useState(false),
-    [kind, setKind] = useState("reports"),
+    [kind, setKind] = useState(
+      permissions && !permissions.includes("export_reports")
+        ? "recovery"
+        : "reports",
+    ),
     [format, setFormat] = useState("combined"),
     [job, setJob] = useState<Job | null>(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (permissions && !permissions.includes("export_" + kind)) {
+      setKind(permissions.includes("export_reports") ? "reports" : "recovery");
+      setJob(null);
+      setRecent([]);
+    }
+  }, [permissions, kind]);
   useEffect(() => {
     if (job)
       setRecent((entries) =>
@@ -101,6 +114,11 @@ export function ExportPanel({
       clearTimeout(timer);
     };
   }, [open, job?.id, job?.status]);
+  if (
+    permissions &&
+    !permissions.some((p) => ["export_reports", "export_recovery"].includes(p))
+  )
+    return null;
   return (
     <>
       <button type="button" onClick={() => setOpen(true)}>
@@ -145,8 +163,15 @@ export function ExportPanel({
           <label className="field">
             Content
             <select value={kind} onChange={(e) => setKind(e.target.value)}>
-              <option value="reports">Student reports with marked work</option>
-              {!anonymous && <option value="recovery">Recovery codes</option>}
+              {(!permissions || permissions.includes("export_reports")) && (
+                <option value="reports">
+                  Student reports with marked work
+                </option>
+              )}
+              {!anonymous &&
+                (!permissions || permissions.includes("export_recovery")) && (
+                  <option value="recovery">Recovery codes</option>
+                )}
             </select>
           </label>
           <label className="field">

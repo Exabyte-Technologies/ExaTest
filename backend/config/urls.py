@@ -5,9 +5,15 @@ from exams import attempt_views as av
 from exams import account_views as account
 from exams import review_views as review
 from exams import export_views as exports
+from exams import sharing_views as sharing
+from exams import inbox_views as inbox
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("api/v1/inbox", inbox.inbox),
+    path("api/v1/inbox/<int:pk>", inbox.detail),
+    path("api/v1/invitations/<uuid:pk>/decision", sharing.decide),
+    path("api/v1/deliveries/<uuid:pk>/shares", sharing.shares, {"kind": "deliveries"}),
     path("api/v1/health", v.health),
     path("api/v1/session", v.session),
     path("api/v1/auth/<str:action>", v.auth),
@@ -24,7 +30,7 @@ urlpatterns = [
     path("api/v1/exports/<uuid:pk>/download", exports.download),
     path("api/v1/tests", v.tests),
     path("api/v1/tests/<int:pk>", v.test_detail),
-    path("api/v1/<str:kind>/<int:pk>/shares", v.share),
+    path("api/v1/<str:kind>/<int:pk>/shares", sharing.shares),
     path("api/v1/tests/<int:pk>/media", v.upload),
     path("api/v1/rosters", v.rosters),
     path("api/v1/rosters/<int:pk>", v.roster_detail),

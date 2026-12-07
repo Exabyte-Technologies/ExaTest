@@ -255,15 +255,18 @@ export function RecoveryScanner({
 export function ExitExam({
   delivery,
   label = "Exit SEB",
+  primary = false,
 }: {
   delivery: string;
   label?: string;
+  primary?: boolean;
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   return (
     <div className="exit-control">
       <button
+        className={primary ? "primary" : undefined}
         type="button"
         disabled={busy}
         onClick={async () => {

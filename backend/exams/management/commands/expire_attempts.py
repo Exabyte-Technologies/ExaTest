@@ -16,6 +16,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         self.running = True
         signal.signal(signal.SIGTERM, lambda *args: setattr(self, "running", False))
+        last_notifications = 0
         while self.running:
             close_old_connections()
             while True:
@@ -38,6 +39,10 @@ class Command(BaseCommand):
                         expire(attempt, timezone.now())
                 if len(batch) < 100:
                     break
+            if time.monotonic() - last_notifications >= 30:
+                from exams.notifications import scan
+                scan()
+                last_notifications = time.monotonic()
             RateBucket.objects.filter(
                 started_at__lt=timezone.now() - timezone.timedelta(minutes=5)
             ).delete()

@@ -189,6 +189,10 @@ class Attempt(models.Model):
     control_revision = models.PositiveIntegerField(default=0)
     hand_raised_at = models.DateTimeField(null=True)
     last_contact = models.DateTimeField(null=True)
+    battery_level = models.PositiveSmallIntegerField(null=True)
+    battery_charging = models.BooleanField(null=True)
+    battery_seen_at = models.DateTimeField(null=True)
+    battery_warning = models.PositiveSmallIntegerField(default=0)
     last_seen = models.DateTimeField(auto_now=True)
     submitted_at = models.DateTimeField(null=True)
     blocked = models.BooleanField(default=False)
@@ -295,3 +299,52 @@ class AttemptCommand(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["delivery", "request_id"], name="unique_attempt_command")]
+
+
+class AccessGrant(models.Model):
+    """One current access path per teacher/resource; pending offers live separately."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    kind = models.CharField(max_length=12)
+    resource = models.CharField(max_length=40)
+    recipient = models.ForeignKey(Teacher, on_delete=models.CASCADE, related_name="access_grants")
+    grantor = models.ForeignKey(Teacher, on_delete=models.PROTECT, related_name="issued_grants")
+    parent = models.ForeignKey("self", null=True, on_delete=models.PROTECT, related_name="children")
+    permissions = models.JSONField(default=list)
+    active = models.BooleanField(default=False)
+    revision = models.PositiveIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["kind", "resource", "recipient"], name="unique_access_grant")]
+
+
+class ShareInvitation(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    grant = models.ForeignKey(AccessGrant, on_delete=models.CASCADE, related_name="invitations")
+    grantor = models.ForeignKey(Teacher, on_delete=models.PROTECT)
+    parent = models.ForeignKey(AccessGrant, null=True, on_delete=models.PROTECT, related_name="dependent_invitations")
+    permissions = models.JSONField(default=list)
+    revision = models.PositiveIntegerField()
+    status = models.CharField(max_length=12, default="pending")
+    created_at = models.DateTimeField(auto_now_add=True)
+    decided_at = models.DateTimeField(null=True)
+
+
+class Notification(models.Model):
+    recipient = models.ForeignKey(Teacher, on_delete=models.CASCADE, related_name="notifications")
+    key = models.CharField(max_length=180)
+    kind = models.CharField(max_length=30)
+    title = models.CharField(max_length=220)
+    body = models.CharField(max_length=600, blank=True)
+    resource_kind = models.CharField(max_length=12, blank=True)
+    resource = models.CharField(max_length=40, blank=True)
+    invitation = models.ForeignKey(ShareInvitation, null=True, on_delete=models.CASCADE)
+    required_permission = models.CharField(max_length=40, blank=True)
+    read_at = models.DateTimeField(null=True)
+    archived_at = models.DateTimeField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["recipient", "key"], name="unique_teacher_notification")]
+        indexes = [models.Index(fields=["recipient", "-updated_at", "-id"])]

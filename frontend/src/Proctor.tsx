@@ -1,3 +1,4 @@
+import { can } from "./access";
 import { BusyOverlay } from "./BusyOverlay";
 import { Users, Search } from "lucide-react";
 import { ChatHistory, type ChatPage } from "./Chat";
@@ -15,6 +16,9 @@ export type LiveStudent = {
   started_at: string;
   last_seen: string;
   answered_count: number;
+  battery_level?: number | null;
+  battery_charging?: boolean | null;
+  battery_seen_at?: string | null;
   control_revision?: number;
   timing_mode?: string;
   live_state: LiveAttempt["live_state"];
@@ -364,6 +368,9 @@ export function TeacherProctor({
           <h3>Admission</h3>
           <div className="uniform-actions">
             <button
+              hidden={
+                !can(delivery, data?.closed ? "open_entry" : "close_entry")
+              }
               className={data?.closed ? "positive" : "danger"}
               disabled={busy || !data || !!pollError}
               onClick={() => act(data?.closed ? "open_entry" : "close_entry")}
@@ -381,6 +388,7 @@ export function TeacherProctor({
             {canStart ? (
               <button
                 className="positive"
+                hidden={!can(delivery, "start_exam")}
                 disabled={busy || !data || !delivery.ready || !!pollError}
                 onClick={() => act("start")}
               >
@@ -388,6 +396,7 @@ export function TeacherProctor({
               </button>
             ) : (
               <button
+                hidden={!can(delivery, "pause_class")}
                 className={data?.class_paused ? "positive" : "warning-button"}
                 disabled={busy || !data || !!pollError}
                 onClick={() =>
@@ -398,7 +407,10 @@ export function TeacherProctor({
               </button>
             )}
           </div>
-          <label className="checkline">
+          <label
+            className="checkline"
+            hidden={!can(delivery, "submission_policy")}
+          >
             <input
               type="checkbox"
               checked={
@@ -417,6 +429,7 @@ export function TeacherProctor({
           <h3>Timing</h3>
           <form
             className="proctor-extension"
+            hidden={!can(delivery, "add_time")}
             onSubmit={(event) => {
               event.preventDefault();
               if (pendingExtension.current?.minutes !== minutes)
@@ -462,14 +475,20 @@ export function TeacherProctor({
                 ? () => older("announcements")
                 : undefined
             }
-            remove={(message_id) => act("delete_announcement", { message_id })}
+            remove={
+              can(delivery, "delete_announcement")
+                ? (message_id) => act("delete_announcement", { message_id })
+                : undefined
+            }
           />
-          <MessageForm
-            label="Message for the class"
-            send={(body) => command("announce", body)}
-          />
+          {can(delivery, "announce") && (
+            <MessageForm
+              label="Message for the class"
+              send={(body) => command("announce", body)}
+            />
+          )}
         </div>
-        <div>
+        <div hidden={!can(delivery, "assist_students")}>
           <h3>Student assistance</h3>
           {hands.length > 0 && (
             <ul className="proctor-hands" aria-label="Raised hands">

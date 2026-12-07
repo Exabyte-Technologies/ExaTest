@@ -36,7 +36,7 @@ from .models import (
     RecoveryTicket,
 )
 from .domain import validate_questions, public_questions, finish, validate_answers
-from . import proctor, recovery, seb, lifecycle
+from . import proctor, recovery, seb, lifecycle, access, notifications
 from .working_tools import apply_documents
 from .seb_schema import normalize_options, schema_data
 
@@ -79,33 +79,22 @@ def audit(user, action, resource):
 
 
 def test_for(user, pk, edit=False, owner=False):
-    obj = get_object_or_404(Test, pk=pk)
-    if obj.owner_id == user.pk:
-        return obj
-    if (
-        owner
-        or not obj.shares.filter(
-            teacher=user, **({"role": "edit"} if edit else {})
-        ).exists()
-    ):
-        raise PermissionDenied("You do not have permission for this test.")
-    return obj
+    obj = get_object_or_404(Test.objects.select_related("owner"), pk=pk)
+    if owner and obj.owner_id != user.pk:
+        raise PermissionDenied("Only the owner can perform this action.")
+    return access.require(user, obj, "edit" if edit else "view")
 
 
 def roster_for(user, pk, manage=False, owner=False):
-    obj = get_object_or_404(Roster, pk=pk)
-    if obj.owner_id != user.pk and (
-        owner
-        or not obj.shares.filter(
-            teacher=user, **({"role": "manage"} if manage else {})
-        ).exists()
-    ):
-        raise PermissionDenied("You do not have permission for this roster.")
-    return obj
+    obj = get_object_or_404(Roster.objects.select_related("owner"), pk=pk)
+    if owner and obj.owner_id != user.pk:
+        raise PermissionDenied("Only the owner can perform this action.")
+    return access.require(user, obj, "add_students" if manage else "view")
 
 
 def role(obj, user):
-    return "owner" if obj.owner_id == user.pk else obj.shares.get(teacher=user).role
+    values = access.permissions(user, obj)
+    return "owner" if obj.owner_id == user.pk else ("edit" if "edit" in values else "manage" if "add_students" in values or "reset_passwords" in values else "view")
 
 
 def test_data(obj, user):
@@ -117,6 +106,7 @@ def test_data(obj, user):
         "archived": obj.archived,
         "role": role(obj, user),
         "owner": obj.owner.email,
+        **access.metadata(user, obj),
         "updated_at": obj.updated_at,
         "versions": obj.versions.count(),
     }
@@ -128,6 +118,7 @@ def roster_data(obj, user, full=False):
         "title": obj.title,
         "role": role(obj, user),
         "owner": obj.owner.email,
+        **access.metadata(user, obj),
         "count": obj.students.count(),
     }
     if full:
@@ -141,11 +132,11 @@ def roster_data(obj, user, full=False):
             }
             for s in obj.students.order_by("last_name", "first_name")
         ]
-        result["shares"] = list(obj.shares.values("teacher__email", "role"))
+        result["shares"] = []  # Sharing details use the permission-scoped sharing API.
     return result
 
 
-def delivery_data(obj, private=False):
+def delivery_data(obj, private=False, user=None):
     result = {
         "public_origin": settings.PUBLIC_ORIGIN,
         "id": obj.pk,
@@ -188,6 +179,14 @@ def delivery_data(obj, private=False):
                 "config_url": f"/api/v1/deliveries/{obj.pk}/config?token={seb.launch_token(obj)}",
             }
         )
+    if private and user:
+        result.update(access.metadata(user, obj))
+        values = access.permissions(user, obj)
+        if "configure_seb" not in values:
+            for field in ("browser_keys", "seb_options", "seb_effective_settings", "config_url"):
+                result.pop(field, None)
+        if "accommodations" in values and obj.roster_id:
+            result["accommodation_students"] = list(obj.roster.students.values("id", "first_name", "last_name", "username"))
     return result
 
 
@@ -244,6 +243,7 @@ def attempt_data(obj, private=False):
     if private:
         result.update(
             {
+                "battery_level": obj.battery_level, "battery_charging": obj.battery_charging, "battery_seen_at": obj.battery_seen_at,
                 "deleted_at": obj.deleted_at,
                 "eligible_actions": {action: lifecycle.eligibility(obj, action) for action in ("add_time", "remove_time", "pause", "resume", "force_submit", "save_later", "release_saved", "revoke_release", "replace_code", "set_untimed", "set_timed", "unblock", "retake", "trash", "restore", "reopen", "release_result")},
                 "results_withheld": obj.results_withheld,
@@ -373,7 +373,7 @@ def tests(request):
     user = teacher(request)
     if request.method == "GET":
         objects = (
-            Test.objects.filter(Q(owner=user) | Q(shares__teacher=user))
+            Test.objects.filter(Q(owner=user) | Q(pk__in=access.visible_ids(user, "tests")))
             .distinct()
             .order_by("-updated_at")
         )
@@ -394,10 +394,17 @@ def tests(request):
 @api_view(["GET", "PATCH", "POST"])
 def test_detail(request, pk):
     user = teacher(request)
-    obj = test_for(user, pk, edit=request.method == "PATCH")
+    obj = test_for(user, pk)
+    if request.method == "POST":
+        access.require(user, obj, "copy")
+    if request.method == "PATCH":
+        if set(request.data) - {"archived"}:
+            access.require(user, obj, "edit")
+        if "archived" in request.data:
+            access.require(user, obj, "archive")
     if request.method == "GET":
         result = test_data(obj, user)
-        result["shares"] = list(obj.shares.values("teacher__email", "role"))
+        result["shares"] = []  # Sharing details use the permission-scoped sharing API.
         return Response(result)
     if request.method == "POST":
         from django.core.files.base import ContentFile
@@ -452,35 +459,6 @@ def test_detail(request, pk):
     return Response(test_data(obj, user))
 
 
-@api_view(["POST", "DELETE"])
-def share(request, kind, pk):
-    user = teacher(request)
-    if kind not in ("tests", "rosters"):
-        raise NotFound()
-    obj = (
-        test_for(user, pk, owner=True)
-        if kind == "tests"
-        else roster_for(user, pk, owner=True)
-    )
-    target = Teacher.objects.filter(
-        email=str(request.data.get("email", "")).strip().lower(), verified=True
-    ).first()
-    if not target or target.pk == user.pk:
-        raise ValidationError("Enter another registered, verified teacher’s email.")
-    model = TestShare if kind == "tests" else RosterShare
-    lookup = {"test" if kind == "tests" else "roster": obj, "teacher": target}
-    if request.method == "DELETE":
-        model.objects.filter(**lookup).delete()
-    else:
-        allowed = ("view", "edit") if kind == "tests" else ("view", "manage")
-        selected = request.data.get("role", "view")
-        if selected not in allowed:
-            raise ValidationError("Invalid sharing role.")
-        model.objects.update_or_create(**lookup, defaults={"role": selected})
-    audit(user, f"{kind}.share.{request.method.lower()}", obj.pk)
-    return Response({"ok": True})
-
-
 @api_view(["GET", "POST"])
 def rosters(request):
     user = teacher(request)
@@ -492,7 +470,7 @@ def rosters(request):
     return Response(
         [
             roster_data(obj, user)
-            for obj in Roster.objects.filter(Q(owner=user) | Q(shares__teacher=user))
+            for obj in Roster.objects.filter(Q(owner=user) | Q(pk__in=access.visible_ids(user, "rosters")))
             .distinct()
             .order_by("-created_at")
         ]
@@ -510,7 +488,7 @@ def roster_detail(request, pk):
         # Attaching existing accounts requires access through an already shared roster.
         student = get_object_or_404(
             Student.objects.filter(
-                Q(rosters__owner=user) | Q(rosters__shares__teacher=user)
+                Q(rosters__owner=user) | Q(rosters__pk__in=access.visible_ids(user, "rosters"))
             ).distinct(),
             pk=sid,
         )
@@ -558,7 +536,8 @@ def roster_detail(request, pk):
 @api_view(["POST"])
 def student_reset(request, pk, student_id):
     user = teacher(request)
-    roster = roster_for(user, pk, manage=True)
+    roster = roster_for(user, pk)
+    access.require(user, roster, "reset_passwords")
     student = get_object_or_404(roster.students, pk=student_id)
     password = secrets.token_urlsafe(10)
     student.password = make_password(password)
@@ -611,8 +590,8 @@ def deliveries(request):
     if request.method == "GET":
         return Response(
             [
-                delivery_data(d, True)
-                for d in Delivery.objects.filter(owner=user)
+                delivery_data(d, True, user)
+                for d in Delivery.objects.filter(Q(owner=user) | Q(pk__in=access.visible_ids(user, "deliveries")))
                 .select_related("version")
                 .order_by("-created_at")
             ]
@@ -623,8 +602,9 @@ def deliveries(request):
     seb_options = normalize_options(data.get("seb_options", {}))
     seb_mode = verification_mode(data.get("seb_verification_mode", "config"))
     obj = test_for(
-        user, integer(data.get("test_id"), 1, 2147483647, "Test"), owner=True
+        user, integer(data.get("test_id"), 1, 2147483647, "Test")
     )
+    access.require(user, obj, "publish")
     if obj.archived:
         raise ValidationError("Restore the test before creating a delivery.")
     validate_questions(obj.questions, publish=True)
@@ -640,6 +620,8 @@ def deliveries(request):
     if mode not in ("account", "name", "both"):
         raise ValidationError("Choose a valid entry mode.")
     roster = roster_for(user, data["roster_id"]) if data.get("roster_id") else None
+    if roster:
+        access.require(user, roster, "use")
     if mode != "name" and not roster:
         raise ValidationError("Assign a roster for student account entry.")
     dates = {}
@@ -692,7 +674,7 @@ def deliveries(request):
         d.config_key = seb.config_key(d.seb_settings)
         d.save()
         audit(user, "delivery.create", d.pk)
-    result = delivery_data(d, True)
+    result = delivery_data(d, True, user)
     result["quit_password"] = quit_password
     return Response(result, status=201)
 
@@ -701,13 +683,15 @@ def deliveries(request):
 @permission_classes([AllowAny])
 def delivery_detail(request, code):
     d = get_object_or_404(Delivery.objects.select_related("version"), pk=code)
-    private = request.user.is_authenticated and request.user.pk == d.owner_id
+    private = bool(access.permissions(request.user, d))
     if request.method == "GET":
-        return Response(delivery_data(d, private))
+        return Response(delivery_data(d, private, request.user if private else None))
     user = teacher(request)
-    if not private:
-        raise PermissionDenied()
+    access.require(user, d, "view_progress")
     data = request.data
+    field_permissions = {"closed": "close_entry" if data.get("closed") else "open_entry", "released": "release_results", "show_answers": "show_answers", "allow_early_submission": "submission_policy", "timing_mode": "set_timing", "timer_warning_minutes": "edit_settings", "closes_at": "edit_settings"}
+    for field in data:
+        access.require(user, d, field_permissions.get(field, "configure_seb"))
     config_fields = {
         "seb_options",
         "seb_verification_mode",
@@ -817,7 +801,7 @@ def delivery_detail(request, code):
         audit(
             user, "delivery.seb_update" if editing_config else "delivery.update", d.pk
         )
-    result = delivery_data(d, True)
+    result = delivery_data(d, True, user)
     if password:
         result["quit_password"] = password
     return Response(result)
@@ -833,7 +817,7 @@ def config(request, code):
         ) == {"delivery_id": str(d.pk), "revision": d.seb_config_revision}
     except signing.BadSignature:
         valid = False
-    owner = request.user.is_authenticated and request.user.pk == d.owner_id
+    owner = "configure_seb" in access.permissions(request.user, d)
     if not valid and not owner:
         raise PermissionDenied("Launch link expired. Reopen the test link.")
     if not owner and d.opens_at and timezone.now() < d.opens_at:
@@ -1090,6 +1074,7 @@ def attempt_action(request, pk, action):
                 return Response(
                     {"detail": str(error.detail), "blocked": True}, status=403
                 )
+        notifications.battery(a, request.data.get("battery"), now)
         if action == "resume":
             lifecycle.resume(a, now)
             return Response(attempt_data(a))
@@ -1112,7 +1097,9 @@ def attempt_action(request, pk, action):
             if action == "assistance":
                 if a.status not in proctor.ACTIVE:
                     raise ValidationError("This attempt has ended.")
-                student_assistance(a, request.data, now)
+                changed = student_assistance(a, request.data, now)
+                if changed and (request.data.get("action") == "message" or request.data.get("action") == "hand" and request.data.get("raised")):
+                    notifications.help_event(a)
             if a.status in proctor.ACTIVE and (
                 a.last_contact is None or now - a.last_contact >= timedelta(seconds=5)
             ):
@@ -1180,21 +1167,20 @@ def attempt_action(request, pk, action):
 @api_view(["GET", "POST"])
 def monitor(request, code):
     user = teacher(request)
-    d = get_object_or_404(
-        Delivery.objects.select_related("version"), pk=code, owner=user
-    )
+    d = access.delivery_for(user, code)
     if request.method == "GET":
         return Response(
             {
-                "delivery": delivery_data(d, True),
+                "delivery": delivery_data(d, True, user),
                 "attempts": [
-                    attempt_data(a, True)
+                    access.attempt_data(user, a, attempt_data(a, True))
                     for a in (Attempt.all_objects.filter(delivery=d, deleted_at__isnull=False) if request.query_params.get("trash") == "1" else d.attempts.all()).select_related("student").order_by(
                         "last_name", "started_at"
                     )
                 ],
             }
         )
+    access.require(user, d, "accommodations")
     sid = identifier(request.data.get("student_id"))
     student = get_object_or_404(Student, pk=sid)
     if not d.roster or not d.roster.students.filter(pk=student.pk).exists():
@@ -1227,8 +1213,11 @@ def manage_attempt(request, pk):
                 "delivery__version"
             ),
             pk=pk,
-            delivery__owner=user,
         )
+        access.delivery_for(user, a.delivery_id)
+        for field, capability in (("unblock", "unblock"), ("extra_minutes", "add_time"), ("grades", "grade_work")):
+            if field in request.data:
+                access.require(user, a.delivery, capability)
         if request.data.get("unblock"):
             a.blocked = False
         if "extra_minutes" in request.data:
@@ -1269,7 +1258,7 @@ def manage_attempt(request, pk):
             a.grading_revision += 1
         a.save()
         audit(user, "attempt.manage", a.pk)
-    return Response(attempt_data(a, True))
+    return Response(access.attempt_data(user, a, attempt_data(a, True)))
 
 
 def csv_safe(value):
@@ -1279,7 +1268,7 @@ def csv_safe(value):
 
 @api_view(["GET"])
 def export(request, code):
-    d = get_object_or_404(Delivery, pk=code, owner=teacher(request))
+    d = access.delivery_for(teacher(request), code, "export_reports")
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(
@@ -1354,9 +1343,13 @@ def media(request, pk):
     allowed = False
     if request.user.is_authenticated:
         allowed = (
-            obj.test.owner_id == request.user.pk
-            or obj.test.shares.filter(teacher=request.user).exists()
+            "view" in access.permissions(request.user, obj.test)
         )
+    if not allowed and request.user.is_authenticated:
+        for delivery in Delivery.objects.filter(Q(owner=request.user) | Q(pk__in=access.visible_ids(request.user, "deliveries"))).select_related("version"):
+            if "view_work" in access.permissions(request.user, delivery) and any(q.get("image") == f"/api/v1/media/{obj.pk}" for q in delivery.version.payload["questions"]):
+                allowed = True
+                break
     if not allowed:
         ids = list(request.session.get("exam_attempts", {}).keys())
         attempts = Attempt.objects.filter(
@@ -1418,8 +1411,9 @@ def student_assistance(attempt, data, now):
         if raised != (attempt.hand_raised_at is not None):
             attempt.hand_raised_at = now if raised else None
             attempt.save(update_fields=["hand_raised_at"])
+            return True
     elif action == "message":
-        proctor.remember(
+        return proctor.remember(
             attempt.delivery, attempt, identifier(data.get("request_id")),
             "student_message", {"text": text(data.get("text"), "Message", 1000)},
         )
@@ -1431,7 +1425,7 @@ def student_assistance(attempt, data, now):
 def proctor_controls(request, code):
     user = teacher(request)
     if request.method == "GET":
-        d = get_object_or_404(Delivery, pk=code, owner=user)
+        d = access.delivery_for(user, code)
         attempt_id = request.query_params.get("attempt")
         selected = get_object_or_404(d.attempts, pk=identifier(attempt_id)) if attempt_id else None
         now = timezone.now()
@@ -1452,6 +1446,7 @@ def proctor_controls(request, code):
                     "live_state": proctor.state(a), "last_contact": a.last_contact,
                     "hand_raised_at": a.hand_raised_at if a.status in proctor.ACTIVE else None,
                     "individually_paused": a.individually_paused, "blocked": a.blocked,
+                    "battery_level": a.battery_level, "battery_charging": a.battery_charging, "battery_seen_at": a.battery_seen_at,
                 }
                 for a in (Attempt.all_objects.filter(delivery=d, deleted_at__isnull=False) if request.query_params.get("trash") == "1" else d.attempts.all()).select_related("student").order_by("last_name", "started_at")
             ],
@@ -1463,13 +1458,13 @@ def proctor_controls(request, code):
                 d, selected, broadcasts=False,
                 after=chat_cursor(request.query_params.get("conversation_after")),
                 before=chat_cursor(request.query_params.get("conversation_before")),
-            ) if selected else {"items": [], "older_before": None},
+            ) if selected and "assist_students" in access.permissions(user, d) else {"items": [], "older_before": None},
             "allow_early_submission": d.allow_early_submission or d.timing_mode == "untimed",
             "conversation_attempt": selected.pk if selected else None,
         })
 
     with transaction.atomic():
-        d = get_object_or_404(Delivery.objects.select_for_update(no_key=True), pk=code, owner=user)
+        d = access.delivery_for(user, code, lock=True)
         data = request.data
         action = data.get("action")
         if action not in (
@@ -1478,6 +1473,7 @@ def proctor_controls(request, code):
             "announce", "teacher_message", "delete_announcement", "submission_policy",
         ):
             raise ValidationError("Unknown proctor action.")
+        access.require(user, d, access.PROCTOR[action])
         payload = {}
         target = None
         if action in ("pause_student", "resume_student", "resolve_hand", "teacher_message"):
@@ -1607,7 +1603,7 @@ def recovery_action(request, pk, action):
         attempt = get_object_or_404(
             Attempt.objects.select_for_update(of=("self",)).select_related("delivery"), pk=pk
         )
-        owner = request.user.is_authenticated and attempt.delivery.owner_id == request.user.pk
+        owner = "recovery" in access.permissions(request.user, attempt.delivery)
         bound = (
             request.session.get("exam_attempts", {}).get(str(pk))
             and attempt.session_key == request.session.session_key

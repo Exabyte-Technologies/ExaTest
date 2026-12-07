@@ -13,6 +13,7 @@ export type GradingContext = {
   id: string;
   delivery_id: string;
   title: string;
+  permissions?: string[];
   anonymous: boolean;
   questions: { id: string; prompt: string; points: number }[];
   attempts: {
@@ -258,6 +259,7 @@ export function GradingWorkspace() {
         )}
         <ExportPanel
           delivery={session.delivery_id}
+          permissions={session.permissions}
           session={session.id}
           anonymous={session.anonymous}
         />

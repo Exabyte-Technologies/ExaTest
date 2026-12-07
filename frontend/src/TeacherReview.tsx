@@ -1,3 +1,4 @@
+import { can } from "./access";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useBlocker, useParams, useSearchParams } from "react-router-dom";
 import { api } from "./api";
@@ -402,21 +403,26 @@ function QuestionReview({
               }
             />
           </label>
-          <label className="field">
-            Private teacher note
-            <textarea
-              disabled={!enabled}
-              rows={3}
-              maxLength={10000}
-              value={a.private_notes?.[q.id] || ""}
-              onChange={(e) =>
-                change({
-                  ...a,
-                  private_notes: { ...a.private_notes, [q.id]: e.target.value },
-                })
-              }
-            />
-          </label>
+          {can(a, "grade_work") && (
+            <label className="field">
+              Private teacher note
+              <textarea
+                disabled={!enabled}
+                rows={3}
+                maxLength={10000}
+                value={a.private_notes?.[q.id] || ""}
+                onChange={(e) =>
+                  change({
+                    ...a,
+                    private_notes: {
+                      ...a.private_notes,
+                      [q.id]: e.target.value,
+                    },
+                  })
+                }
+              />
+            </label>
+          )}
           <label className="checkbox">
             <input
               type="checkbox"
@@ -539,7 +545,8 @@ export function TeacherReview({
         a.questions.findIndex((q) => q.id === questionId),
       )
     : Math.min(index, a.questions.length - 1);
-  const enabled = a.status === "submitted" && !a.historical;
+  const enabled =
+    a.status === "submitted" && !a.historical && can(a, "grade_work");
   return (
     <div
       className={
@@ -562,6 +569,7 @@ export function TeacherReview({
         </div>
         <div className="review-save-actions">
           <ExportPanel
+            permissions={a.permissions}
             delivery={a.delivery_id}
             attempts={[a.id]}
             session={session}
@@ -574,6 +582,7 @@ export function TeacherReview({
           <button
             type="button"
             className="primary"
+            hidden={!can(a, "grade_work")}
             disabled={!enabled || !dirty || busy}
             onClick={() => void save()}
           >
@@ -612,9 +621,11 @@ export function TeacherReview({
       </header>
       {!enabled && (
         <p className="notice info" role="status">
-          {a.historical
-            ? "This archived submission is preserved read-only."
-            : "This attempt has not been submitted. You are viewing its last server-saved answers."}
+          {!can(a, "grade_work")
+            ? "Read-only access. Your permissions do not include grading."
+            : a.historical
+              ? "This archived submission is preserved read-only."
+              : "This attempt has not been submitted. You are viewing its last server-saved answers."}
         </p>
       )}
       {error && (

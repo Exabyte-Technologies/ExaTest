@@ -1,3 +1,11 @@
+import {
+  useStudentDevice,
+  StudentDeviceIndicators,
+  BatteryNotice,
+} from "./StudentDevice";
+import { InboxButton, InboxPage } from "./Inbox";
+import { Sharing } from "./Sharing";
+import { can } from "./access";
 import { StudentAttempts } from "./StudentAttempts";
 import { CredentialCards, RosterCredentialTools } from "./CredentialExport";
 import { AccountSettings, ConfirmEmailChange } from "./AccountSettings";
@@ -80,6 +88,8 @@ import {
   GripVertical,
   ClipboardCheck,
   TriangleAlert,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { get, set, del } from "idb-keyval";
 import { api, ApiError, downloadCSV, sebProof } from "./api";
@@ -364,6 +374,7 @@ function Shell() {
           </NavLink>
         </nav>
         <div className="account">
+          <InboxButton />
           <Link className="icon" to="/account" aria-label="Account settings">
             <Settings size={19} />
           </Link>
@@ -395,6 +406,7 @@ function Shell() {
           <Route path="deliveries/new" element={<CreateDelivery />} />
           <Route path="deliveries/:id" element={<DeliveryMonitor />} />
           <Route path="help" element={<Help />} />
+          <Route path="inbox" element={<InboxPage />} />
           <Route
             path="account"
             element={<AccountSettings refresh={refresh} />}
@@ -832,83 +844,6 @@ function TestList() {
     </>
   );
 }
-function Sharing({
-  kind,
-  id,
-  shares,
-  onChange,
-  owner,
-}: {
-  kind: string;
-  id: number;
-  shares: { teacher__email: string; role: string }[];
-  onChange: () => Promise<void>;
-  owner: boolean;
-}) {
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState("view");
-  return (
-    <section className="reading">
-      <h2>Share with a teacher</h2>
-      <p>
-        {kind === "tests"
-          ? "Share this original for viewing or editing. A teacher with access can also make an independent copy. Student results are not included."
-          : "Shared teachers can use these same student accounts in their own deliveries. Manage access also allows adding students and resetting passwords."}
-      </p>
-      {owner && (
-        <AsyncForm
-          label="Share access"
-          submit={async () => {
-            await api(`/${kind}/${id}/shares`, { email, role });
-            setEmail("");
-            await onChange();
-          }}
-        >
-          <Field label="Registered teacher’s email">
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-          </Field>
-          <Field label="Access">
-            <select value={role} onChange={(e) => setRole(e.target.value)}>
-              <option value="view">Can view</option>
-              <option value={kind === "tests" ? "edit" : "manage"}>
-                {kind === "tests" ? "Can edit" : "Can manage"}
-              </option>
-            </select>
-          </Field>
-        </AsyncForm>
-      )}
-      {shares.map((s) => (
-        <div className="share-row" key={s.teacher__email}>
-          <span>
-            {s.teacher__email}
-            <small>{s.role}</small>
-          </span>
-          {owner && (
-            <Confirm
-              label="Remove access"
-              onConfirm={async () => {
-                await api(
-                  `/${kind}/${id}/shares`,
-                  { email: s.teacher__email },
-                  "DELETE",
-                );
-                await onChange();
-              }}
-            >
-              Remove this teacher’s access? Existing published deliveries retain
-              their test snapshots.
-            </Confirm>
-          )}
-        </div>
-      ))}
-    </section>
-  );
-}
 function QuestionResponse({
   q,
   value,
@@ -1048,6 +983,12 @@ function TestEditor() {
               ...current,
               shares: data.shares,
               role: data.role,
+              permissions: data.permissions,
+              shared_by: data.shared_by,
+              owner_name: data.owner_name,
+              owner_email: data.owner_email,
+              share_id: data.share_id,
+              can_leave: data.can_leave,
               archived: data.archived,
               versions: data.versions,
             },
@@ -1072,7 +1013,7 @@ function TestEditor() {
   }, [dirty]);
   if (error) return <Notice>{error}</Notice>;
   if (!draft || !data) return <Loading />;
-  const canEdit = draft.role !== "view";
+  const canEdit = can(draft, "edit");
   const selected = draft.questions[index];
   const current = tab.get("tab") || "questions";
   const update = (patch: Partial<Question>) =>
@@ -1174,7 +1115,7 @@ function TestEditor() {
             )}
           </button>
         )}
-        {draft.role === "owner" && !draft.archived && (
+        {can(draft, "publish") && !draft.archived && (
           <button
             type="button"
             className="primary"
@@ -1213,6 +1154,7 @@ function TestEditor() {
         </div>
         <button
           type="button"
+          hidden={!can(draft, "copy")}
           disabled={dirty || saving}
           title={dirty ? "Save changes before making a copy" : undefined}
           onClick={async () => {
@@ -1675,7 +1617,7 @@ function TestEditor() {
                 Save settings
               </button>
             )}
-            {draft.role === "owner" && (
+            {can(draft, "archive") && (
               <div className="danger-area">
                 <h3>{draft.archived ? "Restore test" : "Archive test"}</h3>
                 <p>Published deliveries and student results are retained.</p>
@@ -1814,7 +1756,7 @@ function RosterDetail() {
   const [err, setErr] = useState("");
   if (error) return <Notice>{error}</Notice>;
   if (!data) return <Loading />;
-  const manage = data.role !== "view";
+  const manage = can(data, "add_students");
   return (
     <>
       <div className="breadcrumb">
@@ -1826,7 +1768,7 @@ function RosterDetail() {
         title={data.title}
         description={`${data.count} students, reusable across shared teacher accounts`}
       />
-      {manage && (
+      {can(data, "reset_passwords") && (
         <RosterCredentialTools roster={id!} students={data.students || []} />
       )}
       <div className="toolbar">
@@ -2130,7 +2072,7 @@ function CreateDelivery() {
             >
               <option value="">Choose a test</option>
               {tests
-                ?.filter((t) => t.role === "owner" && !t.archived)
+                ?.filter((t) => can(t, "publish") && !t.archived)
                 .map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.title} ({t.questions.length} questions)
@@ -2182,11 +2124,13 @@ function CreateDelivery() {
                 required
               >
                 <option value="">Choose a roster</option>
-                {rosters?.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.title}
-                  </option>
-                ))}
+                {rosters
+                  ?.filter((r) => can(r, "use"))
+                  .map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.title}
+                    </option>
+                  ))}
               </select>
             </Field>
           )}
@@ -2387,9 +2331,15 @@ function DeliveryTimingSettings({
           await api(
             "/deliveries/" + delivery.id,
             {
-              timer_warning_minutes: warning,
-              closes_at: closes ? new Date(closes).toISOString() : null,
-              ...(!delivery.attempt_count ? { timing_mode: mode } : {}),
+              ...(can(delivery, "edit_settings")
+                ? {
+                    timer_warning_minutes: warning,
+                    closes_at: closes ? new Date(closes).toISOString() : null,
+                  }
+                : {}),
+              ...(!delivery.attempt_count && can(delivery, "set_timing")
+                ? { timing_mode: mode }
+                : {}),
             },
             "PATCH",
           );
@@ -2400,7 +2350,9 @@ function DeliveryTimingSettings({
           <Field label="Timing mode">
             <select
               value={mode}
-              disabled={!!delivery.attempt_count}
+              disabled={
+                !!delivery.attempt_count || !can(delivery, "set_timing")
+              }
               onChange={(e) => setMode(e.target.value as "timed" | "untimed")}
             >
               <option value="timed">Timed</option>
@@ -2416,6 +2368,7 @@ function DeliveryTimingSettings({
               min={1}
               max={60}
               value={warning}
+              disabled={!can(delivery, "edit_settings")}
               required
               onChange={(e) => setWarning(Number(e.target.value))}
             />
@@ -2424,6 +2377,7 @@ function DeliveryTimingSettings({
             <input
               type="datetime-local"
               value={closes}
+              disabled={!can(delivery, "edit_settings")}
               onChange={(e) => setCloses(e.target.value)}
             />
             <small>
@@ -2474,9 +2428,13 @@ function DeliveryMonitor() {
   if (!data) return <Loading />;
   const { delivery: d, attempts } = data;
   const requestedTab = tab.get("tab") || "progress";
-  const current = ["progress", "setup", "accommodations", "grading"].includes(
-    requestedTab,
-  )
+  const current = [
+    "progress",
+    "setup",
+    "accommodations",
+    "grading",
+    "sharing",
+  ].includes(requestedTab)
     ? requestedTab
     : "progress";
   const change = async (body: unknown) => {
@@ -2494,10 +2452,12 @@ function DeliveryMonitor() {
         title={d.title}
         description={`Test version ${d.version}, ${d.question_count} questions, ${d.timing_mode === "untimed" ? "Untimed" : d.duration_minutes + " minutes"}`}
       >
-        <a className="button" href={"/api/v1/deliveries/" + id + "/export"}>
-          <Download size={16} />
-          Export results
-        </a>
+        {can(d, "export_reports") && (
+          <a className="button" href={"/api/v1/deliveries/" + id + "/export"}>
+            <Download size={16} />
+            Export results
+          </a>
+        )}
         <Link className="button primary" to={"/join/" + id} target="_blank">
           <ExternalLink size={16} />
           Student entry page
@@ -2583,7 +2543,8 @@ function DeliveryMonitor() {
             ["progress", "Live progress"],
             ["setup", "SEB & settings"],
             ["accommodations", "Accommodations"],
-            ["grading", "Grading"],
+            ...(can(d, "view_work") ? [["grading", "Grading"]] : []),
+            ["sharing", "Sharing"],
           ].map(([key, label]) => (
             <button
               type="button"
@@ -2729,22 +2690,26 @@ function DeliveryMonitor() {
               }}
             />
           )}
-          <div className="release-bar">
-            <div>
-              <h3>Release results when you’re ready</h3>
-              <p>Students receive scores and feedback only after release.</p>
+          {can(d, "release_results") && (
+            <div className="release-bar">
+              <div>
+                <h3>Release results when you’re ready</h3>
+                <p>Students receive scores and feedback only after release.</p>
+              </div>
+              <Confirm
+                label={d.released ? "Hide results" : "Release results"}
+                onConfirm={() => change({ released: !d.released })}
+              >
+                {d.released
+                  ? "Hide scores and feedback from students?"
+                  : "Release current marks and feedback? Incomplete manual grading will be labelled as provisional."}
+              </Confirm>
             </div>
-            <Confirm
-              label={d.released ? "Hide results" : "Release results"}
-              onConfirm={() => change({ released: !d.released })}
-            >
-              {d.released
-                ? "Hide scores and feedback from students?"
-                : "Release current marks and feedback? Incomplete manual grading will be labelled as provisional."}
-            </Confirm>
-          </div>
+          )}
         </>
-      ) : current === "grading" ? (
+      ) : current === "sharing" ? (
+        <Sharing kind="deliveries" id={d.id} onChange={reload} />
+      ) : current === "grading" && can(d, "view_work") ? (
         <DeliveryGrading
           delivery={d.id}
           attempts={attempts}
@@ -2754,7 +2719,7 @@ function DeliveryMonitor() {
         />
       ) : current === "setup" ? (
         <section className="reading">
-          {d.seb_required ? (
+          {d.seb_required && can(d, "configure_seb") ? (
             <SebDeliverySettings
               delivery={d}
               onSaved={reload}
@@ -2765,16 +2730,20 @@ function DeliveryMonitor() {
             />
           ) : (
             <Notice kind="info">
-              This delivery allows normal browsers. Its environment was fixed at
-              publication.
+              The delivery environment is fixed at publication. SEB
+              configuration can be changed only by teachers with configuration
+              access, before attempts begin.
             </Notice>
           )}
-          <DeliveryTimingSettings delivery={d} reload={reload} />
+          {(can(d, "edit_settings") || can(d, "set_timing")) && (
+            <DeliveryTimingSettings delivery={d} reload={reload} />
+          )}
           <h2>Results and access</h2>
           <label className="checkline">
             <input
               type="checkbox"
               checked={d.show_answers}
+              disabled={!can(d, "show_answers")}
               onChange={async (e) => {
                 try {
                   await change({ show_answers: e.target.checked });
@@ -2816,14 +2785,16 @@ function DeliveryMonitor() {
               </dd>
             </div>
           </dl>
-          <Confirm
-            label={d.closed ? "Reopen delivery" : "Close delivery"}
-            onConfirm={() => change({ closed: !d.closed })}
-          >
-            {d.closed
-              ? "Allow new starts again within the delivery schedule?"
-              : "Prevent new attempts? Students already taking the test can finish within their deadlines."}
-          </Confirm>
+          {can(d, d.closed ? "open_entry" : "close_entry") && (
+            <Confirm
+              label={d.closed ? "Reopen delivery" : "Close delivery"}
+              onConfirm={() => change({ closed: !d.closed })}
+            >
+              {d.closed
+                ? "Allow new starts again within the delivery schedule?"
+                : "Prevent new attempts? Students already taking the test can finish within their deadlines."}
+            </Confirm>
+          )}
         </section>
       ) : (
         <section className="reading">
@@ -2833,7 +2804,7 @@ function DeliveryMonitor() {
             add time from Live progress. A retake creates a separate attempt and
             retains earlier results.
           </p>
-          {d.roster_id ? (
+          {d.roster_id && can(d, "accommodations") ? (
             <AsyncForm
               label="Save accommodation"
               submit={async () => {
@@ -2853,7 +2824,7 @@ function DeliveryMonitor() {
                   required
                 >
                   <option value="">Choose a student</option>
-                  {students?.map((s) => (
+                  {(d.accommodation_students || students)?.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.first_name} {s.last_name}
                     </option>
@@ -2891,8 +2862,8 @@ function DeliveryMonitor() {
             </AsyncForm>
           ) : (
             <Notice kind="info">
-              Individual pre-test accommodations require assigned student
-              accounts. You can add time to running name-entry attempts from
+              Accommodations require assigned student accounts and accommodation
+              permission. Authorized proctors can adjust running attempts from
               Live progress.
             </Notice>
           )}
@@ -3620,6 +3591,10 @@ function ExamRunner({
   const clockOffset = React.useRef(
     new Date(initial.server_time).getTime() - Date.now(),
   );
+  const device = useStudentDevice(["waiting", "running"].includes(a.status));
+  useEffect(() => {
+    setConfirm(false);
+  }, [review, index]);
   const key = "exatest-pending-" + initial.id;
   const lastLiveContact = React.useRef(Date.now());
   const [disconnected, setDisconnected] = useState(false);
@@ -3687,10 +3662,12 @@ function ExamRunner({
       if (submit) setSubmitting(true);
       setSaveState(submit ? "Submitting…" : "Saving answers…");
       const snapshot = ref.current;
+      const battery = device.payload();
       try {
         const result = await api<Attempt>(
           "/attempts/" + snapshot.id + "/" + (submit ? "submit" : "save"),
           {
+            ...(battery ? { battery } : {}),
             revision: snapshot.revision,
             control_revision: snapshot.control_revision || 0,
             after: ref.current.chat?.cursor,
@@ -3701,6 +3678,7 @@ function ExamRunner({
             seb: await sebProof(snapshot.delivery_id),
           },
         );
+        device.ack(battery);
         clockOffset.current =
           new Date(result.server_time).getTime() - Date.now();
         const merged = mergeAcknowledgement(ref.current, snapshot, result);
@@ -3797,10 +3775,12 @@ function ExamRunner({
       const path = "/attempts/" + snapshot.id;
       try {
         const seb = await sebProof(snapshot.delivery_id);
+        const battery = device.payload();
         const live = await api<LiveAttempt>(
           path + (assistance?.action ? "/assistance" : "/live"),
           {
             ...assistance,
+            ...(battery ? { battery } : {}),
             seb,
             after: assistance?.before ? undefined : ref.current.chat?.cursor,
           },
@@ -3808,6 +3788,7 @@ function ExamRunner({
           signal,
         );
         if (signal?.aborted) return;
+        device.ack(battery);
         live.messages = mergeMessages(
           ref.current.messages || [],
           live.chat?.items || [],
@@ -4221,15 +4202,22 @@ function ExamRunner({
         title={a.title}
         detail={a.first_name + " " + a.last_name}
         tools={
-          mandatoryTimer && !a.blocked ? (
-            <span className="timer urgent" role="status">
-              {Math.floor(visibleRemaining / 60)}:
-              {String(visibleRemaining % 60).padStart(2, "0")} · Final time
-              warning
-            </span>
-          ) : undefined
+          <>
+            <StudentDeviceIndicators
+              state={device.state}
+              offset={clockOffset.current}
+            />
+            {mandatoryTimer && !a.blocked ? (
+              <span className="timer urgent" role="status">
+                {Math.floor(visibleRemaining / 60)}:
+                {String(visibleRemaining % 60).padStart(2, "0")} · Final time
+                warning
+              </span>
+            ) : null}
+          </>
         }
       >
+        <BatteryNotice message={device.warning} dismiss={device.dismiss} />
         {!a.blocked && assistance}
         {!disconnected && a.status === "waiting" && (
           <ExitExam delivery={a.delivery_id} />
@@ -4318,6 +4306,10 @@ function ExamRunner({
           >
             {saveState}
           </span>
+          <StudentDeviceIndicators
+            offset={clockOffset.current}
+            state={device.state}
+          />
           <LineReader />
           {a.deadline && (a.timing_mode !== "untimed" || mandatoryTimer) ? (
             <>
@@ -4337,14 +4329,29 @@ function ExamRunner({
               </span>
               <button
                 type="button"
+                className="icon timer-visibility"
+                aria-label={
+                  mandatoryTimer
+                    ? "Time must stay visible during the final warning"
+                    : timerHidden
+                      ? "Show time"
+                      : "Hide time"
+                }
+                title={
+                  mandatoryTimer
+                    ? "Time must stay visible during the final warning"
+                    : timerHidden
+                      ? "Show time"
+                      : "Hide time"
+                }
                 disabled={mandatoryTimer}
                 onClick={() => setTimerHidden((v) => !v)}
               >
-                {mandatoryTimer
-                  ? "Final time warning"
-                  : timerHidden
-                    ? "Show time"
-                    : "Hide time"}
+                {timerHidden && !mandatoryTimer ? (
+                  <EyeOff size={18} />
+                ) : (
+                  <Eye size={18} />
+                )}
               </button>
             </>
           ) : (
@@ -4354,6 +4361,7 @@ function ExamRunner({
       }
     >
       {assistance}
+      <BatteryNotice message={device.warning} dismiss={device.dismiss} />
       {err && (
         <Notice>
           {err}{" "}
@@ -4618,7 +4626,7 @@ function ExamRunner({
         </div>
       )}
       {submitting && <BusyOverlay label="Submitting your test…" />}
-      {confirm && (
+      {review && confirm && (
         <section className="submission-panel" aria-label="Review submission">
           <h2>Ready to hand it in?</h2>
           <p>
@@ -4865,7 +4873,7 @@ function Receipt({
               Start another attempt
             </Link>
           )}
-          <ExitExam delivery={a.delivery_id} label="Finish & exit" />
+          <ExitExam delivery={a.delivery_id} label="Finish & exit" primary />
         </div>
       </section>
     </StudentFrame>

@@ -177,7 +177,7 @@ class ReviewWorkflowTests(TransactionTestCase):
         )
         self.assertFalse(check_password("StudentPass!", self.student.password))
         self.assertNotIn(
-            "password", str(self.teacher.get(f"/api/v1/rosters/{self.roster.pk}").data)
+            "password", str(self.teacher.get(f"/api/v1/rosters/{self.roster.pk}").data["students"])
         )
 
     def test_reopen_archives_and_withholds_then_resumes_same_attempt(self):

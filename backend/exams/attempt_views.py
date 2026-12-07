@@ -12,17 +12,19 @@ from rest_framework.permissions import AllowAny
 from rest_framework.exceptions import ValidationError, PermissionDenied
 from rest_framework.response import Response
 from .models import Attempt, AttemptCommand, AuditEvent, Delivery, RateBucket
-from . import lifecycle, proctor, seb
+from . import lifecycle, proctor, seb, access
 from .views import teacher, identifier, attempt_data, audit, bind_session
 
 
 @api_view(["GET"])
 def information(request, pk):
-    a = get_object_or_404(Attempt.all_objects.select_related("student", "delivery__version"), pk=pk, delivery__owner=teacher(request))
+    a = get_object_or_404(Attempt.all_objects.select_related("student", "delivery__version"), pk=pk)
+    user = teacher(request)
+    access.delivery_for(user, a.delivery_id)
     data = attempt_data(a, True)
     data["deleted_at"] = a.deleted_at
     data["activity"] = list(AuditEvent.objects.filter(Q(resource=str(pk)) | Q(resource=str(a.delivery_id), action__startswith="proctor.")).order_by("-created_at").values("action", "created_at")[:50])
-    return Response(data)
+    return Response(access.attempt_data(user, a, data))
 
 
 @api_view(["POST"])
@@ -53,7 +55,7 @@ def commands(request, code):
             raise ValidationError("Resume schedule must include a timezone.")
         parsed["available_at"] = value
     with transaction.atomic():
-        delivery = get_object_or_404(Delivery.objects.select_for_update(no_key=True), pk=code, owner=user)
+        delivery = access.delivery_for(user, code, access.COMMANDS[action], lock=True)
         previous = AttemptCommand.objects.filter(delivery=delivery, request_id=request_id).first()
         if previous:
             if previous.payload != payload:

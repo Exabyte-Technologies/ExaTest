@@ -1,3 +1,4 @@
+import type { AccessInfo } from "./access";
 import { newId } from "./compatibility";
 export type QuestionType =
   | "mcq"
@@ -21,7 +22,7 @@ export type Question = {
   rubric?: string;
   image?: string;
 };
-export type TestRecord = {
+export type TestRecord = AccessInfo & {
   id: number;
   title: string;
   description: string;
@@ -40,7 +41,7 @@ export type Student = {
   username: string;
   active: boolean;
 };
-export type Roster = {
+export type Roster = AccessInfo & {
   id: number;
   title: string;
   role: string;
@@ -55,7 +56,7 @@ export type InfoField = {
   type: "text" | "number" | "date" | "select";
   options?: string[];
 };
-export type Delivery = {
+export type Delivery = AccessInfo & {
   public_origin?: string;
   seb_verification_mode?: "config" | "strict";
   seb_options?: import("./SebSettings").SebOptions;
@@ -85,6 +86,7 @@ export type Delivery = {
   version: number;
   max_attempts: number;
   roster_id?: number;
+  accommodation_students?: Student[];
   browser_keys?: string[];
   attempt_count?: number;
   submitted_count?: number;
@@ -101,6 +103,9 @@ export type ProctorMessage = {
   deleted?: boolean;
 };
 export type LiveAttempt = {
+  battery_level?: number | null;
+  battery_charging?: boolean | null;
+  battery_seen_at?: string | null;
   timing_mode?: "timed" | "untimed";
   timer_warning_minutes?: number;
   checkpoint_due_at?: string | null;
@@ -166,53 +171,56 @@ export type TeacherMarking = {
     note?: string;
   }[];
 };
-export type Attempt = Partial<LiveAttempt> & {
-  instructions?: string;
-  id: string;
-  delivery_id: string;
-  title: string;
-  first_name: string;
-  last_name: string;
-  status: string;
-  blocked: boolean;
-  revision: number;
-  started_at: string;
-  deadline: string | null;
-  last_seen: string;
-  submitted_at: string | null;
-  answers: Record<string, Answer>;
-  flags: string[];
-  questions: Question[];
-  released: boolean;
-  total: number;
-  score?: number;
-  grades?: Record<string, Grade>;
-  submission_version?: number;
-  grading_revision?: number;
-  teacher_markings?: Record<string, TeacherMarking>;
-  private_notes?: Record<string, string>;
-  teacher_review_flags?: string[];
-  results_withheld?: boolean;
-  response_anchors?: Record<string, string>;
-  history_versions?: number[];
-  historical?: boolean;
-  anonymous?: boolean;
-  candidate?: string;
-  grading_complete?: boolean;
-  server_time: string;
-  recovery_code?: string;
-  resume_code?: string;
-  essay_documents?: Record<string, EssayDocument>;
-  annotations?: Record<string, Annotation>;
-  individually_paused?: boolean;
-  last_contact?: string | null;
-  deleted_at?: string | null;
-  eligible_actions?: Record<string, string | null>;
-  activity?: { action: string; created_at: string }[];
-  information?: Record<string, string>;
-  student_id?: string;
-  username?: string;
-};
+export type Attempt = AccessInfo &
+  Partial<LiveAttempt> & {
+    instructions?: string;
+    id: string;
+    delivery_id: string;
+    title: string;
+    first_name: string;
+    last_name: string;
+    status: string;
+    blocked: boolean;
+    revision: number;
+    started_at: string;
+    deadline: string | null;
+    last_seen: string;
+    submitted_at: string | null;
+    answers: Record<string, Answer>;
+    answered_count?: number;
+    question_count?: number;
+    flags: string[];
+    questions: Question[];
+    released: boolean;
+    total: number;
+    score?: number;
+    grades?: Record<string, Grade>;
+    submission_version?: number;
+    grading_revision?: number;
+    teacher_markings?: Record<string, TeacherMarking>;
+    private_notes?: Record<string, string>;
+    teacher_review_flags?: string[];
+    results_withheld?: boolean;
+    response_anchors?: Record<string, string>;
+    history_versions?: number[];
+    historical?: boolean;
+    anonymous?: boolean;
+    candidate?: string;
+    grading_complete?: boolean;
+    server_time: string;
+    recovery_code?: string;
+    resume_code?: string;
+    essay_documents?: Record<string, EssayDocument>;
+    annotations?: Record<string, Annotation>;
+    individually_paused?: boolean;
+    last_contact?: string | null;
+    deleted_at?: string | null;
+    eligible_actions?: Record<string, string | null>;
+    activity?: { action: string; created_at: string }[];
+    information?: Record<string, string>;
+    student_id?: string;
+    username?: string;
+  };
 export const questionNames: Record<QuestionType, string> = {
   mcq: "Multiple choice",
   multiple_select: "Multiple select",

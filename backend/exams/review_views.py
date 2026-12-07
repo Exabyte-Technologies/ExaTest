@@ -1,3 +1,4 @@
+from . import access
 """Versioned owner-only review and grading. Never binds a student session."""
 
 import hashlib
@@ -47,6 +48,7 @@ def anchor(data, question):
 
 
 def session_for(request, delivery):
+    access.require(teacher(request), delivery, "view_work")
     value = request.query_params.get("session") or request.data.get("session")
     return (
         get_object_or_404(
@@ -94,14 +96,18 @@ def review(request, pk):
     a = get_object_or_404(
         Attempt.objects.select_related("student", "delivery__version"),
         pk=pk,
-        delivery__owner=teacher(request),
     )
+    access.delivery_for(teacher(request), a.delivery_id, "view_work")
     version = request.query_params.get("version")
     try:
         version = int(version) if version else None
     except (ValueError, TypeError):
         raise ValidationError("Invalid submission version.")
-    return Response(review_data(a, session_for(request, a.delivery), version))
+    data = review_data(a, session_for(request, a.delivery), version)
+    if "grade_work" not in access.permissions(request.user, a.delivery):
+        data.pop("private_notes", None)
+    data["permissions"] = sorted(access.permissions(request.user, a.delivery))
+    return Response(data)
 
 
 COLORS = {"red", "yellow", "green", "blue", "pink", "black"}
@@ -196,12 +202,13 @@ def validate_markings(value, data):
 def grade(request, pk):
     user = teacher(request)
     with transaction.atomic():
+        source = get_object_or_404(Attempt.objects.only("delivery_id"), pk=pk)
+        access.delivery_for(user, source.delivery_id, "grade_work", lock=True)
         a = get_object_or_404(
             Attempt.objects.select_for_update(of=("self",)).select_related(
                 "delivery__version"
             ),
             pk=pk,
-            delivery__owner=user,
         )
         grading_context = session_for(request, a.delivery)
         if grading_context and str(a.pk) not in grading_context.candidates:
@@ -269,12 +276,14 @@ def grade(request, pk):
             ]
         )
         audit(user, "grading.save", a.pk)
-    return Response(review_data(a, session_for(request, a.delivery)))
+    result = review_data(a, session_for(request, a.delivery))
+    result["permissions"] = sorted(access.permissions(user, a.delivery))
+    return Response(result)
 
 
 @api_view(["POST"])
 def create_session(request, code):
-    delivery = get_object_or_404(Delivery, pk=code, owner=teacher(request))
+    delivery = access.delivery_for(teacher(request), code, "view_work")
     ids = list(
         Attempt.objects.filter(delivery=delivery)
         .order_by("started_at", "pk")
@@ -306,6 +315,7 @@ def grading_session(request, pk):
         pk=pk,
         owner=teacher(request),
     )
+    access.require(request.user, s.delivery, "view_work")
     if request.method == "PATCH":
         if request.data.get("refresh") is True:
             added = [
@@ -358,6 +368,7 @@ def grading_session(request, pk):
     return Response(
         {
             "id": s.pk,
+            "permissions": sorted(access.permissions(request.user, s.delivery)),
             "delivery_id": s.delivery_id,
             "title": s.delivery.title,
             "anonymous": s.anonymous,
