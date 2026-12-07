@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "./api";
 import { BusyOverlay } from "./BusyOverlay";
+import { Notice, type Feedback } from "./Notice";
 type Account = { name: string; email: string; pending_email: string };
 function SettingsForm({
   title,
@@ -13,21 +14,23 @@ function SettingsForm({
   save: () => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false),
-    [message, setMessage] = useState("");
+    [message, setMessage] = useState<Feedback | null>(null);
   return (
     <form
       className="settings-card"
       onSubmit={async (event) => {
         event.preventDefault();
         setBusy(true);
-        setMessage("");
+        setMessage(null);
         try {
           await save();
-          setMessage("Changes saved.");
+          setMessage({ kind: "success", text: "Changes saved." });
         } catch (err) {
-          setMessage(
-            err instanceof Error ? err.message : "Could not save changes.",
-          );
+          setMessage({
+            kind: "error",
+            text:
+              err instanceof Error ? err.message : "Could not save changes.",
+          });
         } finally {
           setBusy(false);
         }
@@ -38,11 +41,7 @@ function SettingsForm({
       <button className="primary" disabled={busy}>
         Save changes
       </button>
-      {message && (
-        <p role="status" className="notice">
-          {message}
-        </p>
-      )}
+      {message && <Notice kind={message.kind}>{message.text}</Notice>}
       {busy && <BusyOverlay label="Updating your account…" />}
     </form>
   );
@@ -65,7 +64,11 @@ export function AccountSettings({ refresh }: { refresh: () => Promise<void> }) {
       .catch((err) => setError(err.message));
   }, []);
   if (!account)
-    return <p role="status">{error || "Loading account settings…"}</p>;
+    return error ? (
+      <Notice>{error}</Notice>
+    ) : (
+      <p role="status">Loading account settings…</p>
+    );
   return (
     <>
       <div className="page-head">
@@ -113,7 +116,7 @@ export function AccountSettings({ refresh }: { refresh: () => Promise<void> }) {
             <strong>{account.email}</strong>
           </div>
           {account.pending_email && (
-            <div className="notice">
+            <Notice kind="info">
               <strong>Verification pending</strong>
               <p>
                 Open the confirmation sent to {account.pending_email}. Your
@@ -143,7 +146,7 @@ export function AccountSettings({ refresh }: { refresh: () => Promise<void> }) {
               >
                 Cancel pending change
               </button>
-            </div>
+            </Notice>
           )}
           <label className="field">
             New email
@@ -230,7 +233,7 @@ export function AccountSettings({ refresh }: { refresh: () => Promise<void> }) {
 }
 export function ConfirmEmailChange() {
   const [params] = useSearchParams();
-  const [message, setMessage] = useState(""),
+  const [message, setMessage] = useState<Feedback | null>(null),
     [busy, setBusy] = useState(false);
   return (
     <main className="narrow settings-card">
@@ -238,16 +241,22 @@ export function ConfirmEmailChange() {
       <p>Confirm this request to update your teacher login email.</p>
       <button
         className="primary"
-        disabled={busy || message.startsWith("Email updated")}
+        disabled={busy || message?.kind === "success"}
         onClick={async () => {
           setBusy(true);
+          setMessage(null);
           try {
             await api("/account/confirm-email", { token: params.get("token") });
-            setMessage("Email updated. Sign in with your new address.");
+            setMessage({
+              kind: "success",
+              text: "Email updated. Sign in with your new address.",
+            });
           } catch (err) {
-            setMessage(
-              err instanceof Error ? err.message : "Could not verify email.",
-            );
+            setMessage({
+              kind: "error",
+              text:
+                err instanceof Error ? err.message : "Could not verify email.",
+            });
           } finally {
             setBusy(false);
           }
@@ -255,12 +264,10 @@ export function ConfirmEmailChange() {
       >
         Confirm email change
       </button>
-      {message && (
-        <p role="status" className="notice">
-          {message}
-        </p>
-      )}
-      <Link to="/login">Go to sign in</Link>
+      {message && <Notice kind={message.kind}>{message.text}</Notice>}
+      <div className="form-footer">
+        <Link to="/login">Go to sign in</Link>
+      </div>
     </main>
   );
 }

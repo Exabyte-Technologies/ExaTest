@@ -3,6 +3,7 @@ import { Camera, LogOut, KeyRound } from "lucide-react";
 import type { IScannerControls } from "@zxing/browser";
 import { api, sebProof } from "./api";
 import { Modal } from "./Modal";
+import { Notice } from "./Notice";
 
 export function SecretValue({
   title,
@@ -314,10 +315,12 @@ export function RecoveryDetails({
   const [error, setError] = useState(""),
     [address, setAddress] = useState(""),
     [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
   async function show() {
     setOpen(true);
     setBusy(true);
     setError("");
+    setMessage("");
     setData({});
     try {
       setData(await api("/attempts/" + attempt + "/recovery/code", {}));
@@ -372,6 +375,7 @@ export function RecoveryDetails({
             onClick={async () => {
               setBusy(true);
               setError("");
+              setMessage("");
               try {
                 const result = await api<{ image: string; expires_at: string }>(
                   "/attempts/" + attempt + "/recovery/qr",
@@ -402,11 +406,13 @@ export function RecoveryDetails({
               onSubmit={async (event) => {
                 event.preventDefault();
                 setBusy(true);
+                setError("");
+                setMessage("");
                 try {
                   await api("/attempts/" + attempt + "/recovery/email", {
                     email: address,
                   });
-                  setError("Recovery email sent.");
+                  setMessage("Recovery email sent.");
                 } catch (err) {
                   setError(
                     err instanceof Error
@@ -431,11 +437,8 @@ export function RecoveryDetails({
               <button disabled={busy}>Send recovery email</button>
             </form>
           )}
-          {error && (
-            <p role="status" className="notice">
-              {error}
-            </p>
-          )}
+          {error && <Notice>{error}</Notice>}
+          {message && <Notice kind="success">{message}</Notice>}
         </Modal>
       )}
     </>

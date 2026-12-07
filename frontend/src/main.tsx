@@ -7,7 +7,9 @@ import {
   RecoveryScanner,
   SecretValue,
 } from "./RecoveryTools";
-import { GradingWorkspace, OpenGrading } from "./GradingWorkspace";
+import { GradingWorkspace } from "./GradingWorkspace";
+import { DeliveryGrading } from "./DeliveryGrading";
+import { Notice } from "./Notice";
 import { TeacherReviewPage, ReadOnlyResponse } from "./TeacherReview";
 import { MarkingSurface } from "./MarkingSurface";
 import { EssayEditor, RichContent } from "./EssayEditor";
@@ -124,23 +126,6 @@ const formatDate = (s: string | null) =>
     : "Not scheduled";
 const errorText = (e: unknown) =>
   e instanceof Error ? e.message : "Something went wrong. Try again.";
-function Notice({
-  children,
-  kind = "error",
-}: {
-  children: ReactNode;
-  kind?: string;
-}) {
-  return (
-    <div
-      className={"notice " + kind}
-      role={kind === "error" ? "alert" : "status"}
-    >
-      {kind === "error" ? <TriangleAlert size={18} /> : <Check size={18} />}
-      <span>{children}</span>
-    </div>
-  );
-}
 function Empty({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="empty">
@@ -277,7 +262,7 @@ function AsyncForm({
   const [error, setError] = useState("");
   return (
     <form
-      className={className}
+      className={"async-form " + (className || "")}
       onSubmit={async (e) => {
         e.preventDefault();
         if (busy) return;
@@ -640,7 +625,9 @@ function Verify() {
       {error ? (
         <Notice>{error}</Notice>
       ) : (
-        <Notice kind="success">{msg || "Verifying your email…"}</Notice>
+        <Notice kind={msg ? "success" : "info"}>
+          {msg || "Verifying your email…"}
+        </Notice>
       )}
       <Link className="button" to="/login">
         Sign in
@@ -2454,6 +2441,10 @@ function DeliveryMonitor() {
     delivery: Delivery;
     attempts: Attempt[];
   }>("/deliveries/" + id + "/monitor", 0);
+  const [updatedAt, setUpdatedAt] = useState("");
+  useEffect(() => {
+    if (data) setUpdatedAt(new Date().toISOString());
+  }, [data]);
   const [progress, setProgress] = useState<Record<string, LiveStudent>>({});
   const updateProgress = useCallback(
     (attempts: LiveStudent[]) =>
@@ -2479,10 +2470,15 @@ function DeliveryMonitor() {
         .then((r) => setStudents(r.students))
         .catch(() => {});
   }, [data?.delivery.roster_id]);
-  if (error) return <Notice>{error}</Notice>;
+  if (error && !data) return <Notice>{error}</Notice>;
   if (!data) return <Loading />;
   const { delivery: d, attempts } = data;
-  const current = tab.get("tab") || "progress";
+  const requestedTab = tab.get("tab") || "progress";
+  const current = ["progress", "setup", "accommodations", "grading"].includes(
+    requestedTab,
+  )
+    ? requestedTab
+    : "progress";
   const change = async (body: unknown) => {
     await api("/deliveries/" + id, body, "PATCH");
     await reload();
@@ -2507,8 +2503,10 @@ function DeliveryMonitor() {
           Student entry page
         </Link>
       </PageHeader>
-      <OpenGrading delivery={d.id} />
       {err && <Notice>{err}</Notice>}
+      {error && current !== "grading" && (
+        <Notice>{error} Previously loaded delivery data is shown.</Notice>
+      )}
       {supervisor && (
         <section className="credential-panel">
           <h2>Save your supervisor password</h2>
@@ -2585,6 +2583,7 @@ function DeliveryMonitor() {
             ["progress", "Live progress"],
             ["setup", "SEB & settings"],
             ["accommodations", "Accommodations"],
+            ["grading", "Grading"],
           ].map(([key, label]) => (
             <button
               type="button"
@@ -2745,6 +2744,14 @@ function DeliveryMonitor() {
             </Confirm>
           </div>
         </>
+      ) : current === "grading" ? (
+        <DeliveryGrading
+          delivery={d.id}
+          attempts={attempts}
+          updatedAt={updatedAt}
+          refresh={reload}
+          loadError={error}
+        />
       ) : current === "setup" ? (
         <section className="reading">
           {d.seb_required ? (

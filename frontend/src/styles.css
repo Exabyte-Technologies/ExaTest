@@ -2989,3 +2989,292 @@ button[aria-pressed="true"].review-flag {
 .response-paper .readonly-option {
   min-height: 62px;
 }
+
+/* Spacing belongs to action groups, keeping compact toolbars and tabs intact. */
+.actions {
+  gap: var(--space-sm);
+}
+.toolbar {
+  flex-wrap: wrap;
+}
+.toolbar > .tabs {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.async-form > button {
+  margin-top: var(--space-sm);
+}
+.async-form > button + button {
+  margin-left: var(--space-sm);
+}
+.confirm .async-form > button {
+  margin: 0;
+}
+.structured-dialog > button,
+.structured-dialog > .button,
+.structured-dialog > form,
+.structured-dialog > .uniform-actions,
+.form-footer {
+  margin-top: var(--space-md);
+}
+.secret-card .recovery-value {
+  margin-bottom: var(--space-md);
+}
+.notice-content {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.notice-content > :first-child {
+  margin-top: 0;
+}
+.notice-content > :last-child {
+  margin-bottom: 0;
+}
+.notice-content > button,
+.notice-content > a.button {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: var(--space-sm);
+}
+.notice.warning {
+  color: var(--color-warning);
+  background: var(--color-warning-bg);
+}
+.notice.error {
+  color: var(--color-error);
+  background: var(--color-error-bg);
+}
+.notice a {
+  text-decoration: underline;
+}
+.notice .notice {
+  margin-bottom: 0;
+}
+.chat-composer {
+  flex-wrap: wrap;
+}
+.chat-composer > .notice {
+  flex-basis: 100%;
+  margin: 0;
+}
+.credential-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-sm);
+}
+.credential-panel h2,
+.credential-panel p,
+.credential-panel code {
+  margin: 0;
+}
+.credential-panel button {
+  margin-top: var(--space-xs);
+}
+.delivery-grading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: var(--space-lg);
+}
+.grading-statistics {
+  min-width: 0;
+}
+.delivery-grading .grading-launch {
+  border: 0;
+  border-bottom: 1px solid var(--color-rule);
+  border-radius: 0;
+  padding: 0 0 var(--space-lg);
+  margin: 0;
+}
+.delivery-grading .grading-launch h2 {
+  margin-top: 0;
+}
+.delivery-grading .grading-launch .uniform-actions {
+  max-width: 34rem;
+}
+.section-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-lg);
+  margin-bottom: var(--space-lg);
+}
+.section-heading h2 {
+  margin-top: 0;
+}
+.section-heading p {
+  margin-bottom: var(--space-xs);
+}
+.section-heading > button {
+  flex-shrink: 0;
+}
+.grading-stat-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-md);
+  margin: 0 0 var(--space-md);
+}
+.grading-stat-cards > div {
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-card);
+  padding: var(--space-md);
+}
+.grading-stat-cards dt,
+.score-summary dt {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+.grading-stat-cards dd {
+  margin: var(--space-xs) 0 0;
+  font-size: var(--text-2xl);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.grading-workload,
+.score-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm) var(--space-lg);
+}
+.grading-score-panel {
+  border-top: 1px solid var(--color-rule);
+  border-bottom: 1px solid var(--color-rule);
+  padding: var(--space-lg) 0;
+  margin: var(--space-lg) 0;
+}
+.score-summary {
+  margin: var(--space-md) 0 var(--space-lg);
+}
+.score-summary > div {
+  min-width: 7rem;
+}
+.score-summary dd {
+  margin: var(--space-2xs) 0 0;
+  font-weight: 600;
+}
+.score-distribution {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-width: 48rem;
+}
+.score-distribution li {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr) 3rem;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-top: var(--space-xs);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.score-distribution strong {
+  text-align: right;
+}
+.score-distribution meter {
+  width: 100%;
+  height: 1rem;
+  accent-color: var(--color-info);
+}
+.score-distribution meter::-webkit-meter-bar {
+  background: var(--color-paper-2);
+  border: 0;
+}
+.score-distribution meter::-webkit-meter-optimum-value {
+  background: var(--color-info);
+}
+.score-distribution meter::-moz-meter-bar {
+  background: var(--color-info);
+}
+.performance-table {
+  max-width: 100%;
+  overflow-x: auto;
+  margin-top: var(--space-md);
+}
+.performance-table table {
+  min-width: 44rem;
+}
+.performance-table tbody th {
+  white-space: normal;
+  min-width: 15rem;
+  max-width: 30rem;
+  border-top: 1px solid var(--color-rule);
+}
+.performance-table th strong {
+  display: block;
+  color: var(--color-ink);
+}
+@media (max-width: 720px) {
+  .section-heading {
+    flex-direction: column;
+    gap: var(--space-md);
+  }
+  .section-heading > button {
+    width: 100%;
+  }
+  .grading-stat-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .score-distribution li {
+    grid-template-columns: 5rem minmax(0, 1fr) 2rem;
+    gap: var(--space-xs);
+  }
+}
+.grading-stat-cards dd,
+.score-summary dd {
+  text-align: left;
+}
+/* Match the new groups on SEB clients without flex-gap support. */
+.no-flex-gap .actions > * + * {
+  margin-left: var(--space-sm);
+}
+.no-flex-gap .credential-panel > * + * {
+  margin-top: var(--space-sm);
+}
+.no-flex-gap .section-heading > * + * {
+  margin-left: var(--space-lg);
+}
+.no-flex-gap .grading-workload > * + *,
+.no-flex-gap .score-summary > * + * {
+  margin-left: var(--space-lg);
+}
+@media (max-width: 720px) {
+  .no-flex-gap .section-heading > * + * {
+    margin-left: 0;
+    margin-top: var(--space-md);
+  }
+}
+/* Keep analytical column labels visible inside their own mobile scroll region. */
+.performance-table table {
+  display: table;
+}
+.performance-table thead {
+  display: table-header-group;
+}
+.performance-table tbody {
+  display: table-row-group;
+}
+.performance-table tr {
+  display: table-row;
+  padding: 0;
+}
+.performance-table th,
+.performance-table td {
+  display: table-cell;
+  padding: var(--space-md);
+  border-top: 1px solid var(--color-rule);
+  vertical-align: top;
+}
+.performance-table th:first-child,
+.performance-table td:first-child {
+  padding-left: 0;
+}
+.student-entry > .text-button {
+  margin-top: var(--space-md);
+}
+.student-entry > .text-button + .text-link {
+  display: block;
+  margin-top: var(--space-sm);
+}

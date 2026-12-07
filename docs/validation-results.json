@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-06",
+  "date": "2026-12-07",
   "backend_tests": {
     "passed": 133,
     "database": "PostgreSQL 17 in Docker",
@@ -9,7 +9,7 @@
     "sqlite_skipped_postgresql_concurrency": 2
   },
   "frontend_tests": {
-    "passed": 47,
+    "passed": 58,
     "production_build": "passed",
     "typescript": "passed",
     "syntax_target": "ES2018 and Safari 12"
@@ -46,10 +46,10 @@
   },
   "http_smoke": {
     "passed": true,
-    "delivery_id": "8bc9d14d-6b6c-426e-b76f-9681ab0c7917",
-    "attempt_id": "a0335269-5884-41d8-9130-2364193fe523",
+    "delivery_id": "0b070829-0669-4e40-adbf-d46526b8a343",
+    "attempt_id": "2cfc83c3-17b3-4721-9c37-5dc122d04981",
     "question_types": 7,
-    "frontend_asset": "/assets/index-O6eDzfD_.js",
+    "frontend_asset": "/assets/index-Ba5fj-Qt.js",
     "grade": 14.0,
     "total": 14.0
   },
@@ -58,13 +58,13 @@
     "proofs": "synthetic; native app not exercised",
     "modes": {
       "config": {
-        "delivery_id": "d36520ce-5b9c-4d79-b1eb-6e0c7c86024b",
-        "attempt_id": "5929b096-2d34-4743-b106-86a7e61f4bf7",
+        "delivery_id": "75ae42f4-6535-4904-aa90-f5f4517fea07",
+        "attempt_id": "93d76b7a-231e-4fd6-8f05-5c98df18b657",
         "passed": true
       },
       "strict": {
-        "delivery_id": "4b4a1e97-096c-44a2-951c-813ecd3a91dc",
-        "attempt_id": "1efd01ec-ddea-4dd1-913a-8e6f4921561e",
+        "delivery_id": "e65ac9e7-2c36-476f-8857-e52de33a76ea",
+        "attempt_id": "faee3bb3-d317-43a7-8b2a-666406d640ad",
         "passed": true
       }
     }
@@ -386,6 +386,122 @@
       "QR image upload/redeem was exercised; physical camera capture/permissions were not.",
       "Local console email only; real SMTP verification and recovery email delivery not exercised.",
       "Chrome mobile emulation is layout evidence, not native Safari/iPad or IME acceptance."
+    ]
+  },
+  "delivery_layout_grading_statistics": {
+    "date": "2026-12-07",
+    "frontend_tests": 58,
+    "typescript_and_production_build": "passed",
+    "postgresql_tests": 133,
+    "postgresql_passed": true,
+    "backend_schema_or_api_changes": false,
+    "new_coverage": [
+      "retakes and submission-version scope",
+      "Trash, historical and reopened exclusions",
+      "partial/missing/non-finite grades",
+      "zero and exact score-band boundaries",
+      "full-credit question sample sizes",
+      "empty datasets",
+      "retained refresh data and error notice",
+      "semantic alert roles, icons and colors"
+    ],
+    "http_smoke": {
+      "passed": true,
+      "delivery_id": "0b070829-0669-4e40-adbf-d46526b8a343",
+      "attempt_id": "2cfc83c3-17b3-4721-9c37-5dc122d04981",
+      "question_types": 7,
+      "frontend_asset": "/assets/index-Ba5fj-Qt.js",
+      "grade": 14.0,
+      "total": 14.0
+    },
+    "seb_proofs": {
+      "passed": true,
+      "proofs": "synthetic; native app not exercised",
+      "modes": {
+        "config": {
+          "delivery_id": "75ae42f4-6535-4904-aa90-f5f4517fea07",
+          "attempt_id": "93d76b7a-231e-4fd6-8f05-5c98df18b657",
+          "passed": true
+        },
+        "strict": {
+          "delivery_id": "e65ac9e7-2c36-476f-8857-e52de33a76ea",
+          "attempt_id": "faee3bb3-d317-43a7-8b2a-666406d640ad",
+          "passed": true
+        }
+      }
+    },
+    "report_integration": {
+      "passed": true,
+      "delivery_id": "20677264-f016-4b18-8326-2835790bb551",
+      "attempt_ids": [
+        "e251aacc-8d0d-497e-a595-b97e096f81e2",
+        "77d766ae-6aea-4390-81e1-59f46b8a5542"
+      ],
+      "question_types": 7,
+      "reopen_history": true,
+      "exports": [
+        {
+          "label": "unicode-archive",
+          "bytes": 101862,
+          "path": "/tmp/exatest-layout-reports/unicode-archive.pdf",
+          "passed": true,
+          "pages": 6
+        },
+        {
+          "label": "anonymous-combined",
+          "bytes": 197723,
+          "path": "/tmp/exatest-layout-reports/anonymous-combined.pdf",
+          "passed": true,
+          "pages": 10
+        },
+        {
+          "label": "individual-reports",
+          "bytes": 156374,
+          "path": "/tmp/exatest-layout-reports/individual-reports.zip",
+          "passed": true,
+          "individual_pdfs": 2
+        },
+        {
+          "label": "scores",
+          "bytes": 219,
+          "path": "/tmp/exatest-layout-reports/scores.csv",
+          "passed": true
+        },
+        {
+          "label": "recovery-cards",
+          "bytes": 148453,
+          "path": "/tmp/exatest-layout-reports/recovery-cards.pdf",
+          "passed": true,
+          "pages": 2
+        }
+      ]
+    },
+    "browser": "Google Chrome native UI on macOS, desktop and 390x844 emulated viewport, independent teacher/student hostnames",
+    "browser_verified": [
+      "Grading tab beside Accommodations, removed top-level launch card, named and anonymous launches open existing workspaces.",
+      "Progress counts, score average/median/range, histogram and question performance table.",
+      "Offline refresh preserves statistics and timestamp; online retry clears error and advances timestamp; no-throttling restored.",
+      "Account save success green, server validation failure red, subsequent success clears failure.",
+      "Student entry/recovery controls, exam navigation, chat tabs/composer, review and confirmed submission.",
+      "Recovery popup copy/QR/email action spacing, console-only email success green, final recovery Back-button gap."
+    ],
+    "responsive_fixes_verified": [
+      "grid min-content overflow removed",
+      "question table column headings retained within mobile horizontal-scroll region",
+      "launch actions and refresh button remain contained",
+      "compact chat/question controls preserved"
+    ],
+    "email_validation": {
+      "backend": "django.core.mail.backends.console.EmailBackend",
+      "external_delivery": false,
+      "console_success_notice": true,
+      "real_smtp_tested": false
+    },
+    "refresh_policy": "Statistics refresh on explicit action only; existing adaptive proctor/student refresh unchanged.",
+    "limitations": [
+      "Chrome emulation does not establish native Windows/macOS/iPad SEB or Safari behavior.",
+      "Real SMTP delivery not exercised.",
+      "Prior 200-student load measurements retained; no new load run for this presentation change."
     ]
   }
 }

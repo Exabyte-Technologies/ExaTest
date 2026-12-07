@@ -8,6 +8,7 @@ import {
 import { api } from "./api";
 import { TeacherReview } from "./TeacherReview";
 import { ExportPanel } from "./ExportPanel";
+import { Notice } from "./Notice";
 export type GradingContext = {
   id: string;
   delivery_id: string;
@@ -95,7 +96,11 @@ export function GradingWorkspace() {
     setParams(next); // TeacherReview owns the route blocker and its single discard confirmation.
   }
   if (!session)
-    return <p role="status">{error || "Loading grading workspace…"}</p>;
+    return error ? (
+      <Notice>{error}</Notice>
+    ) : (
+      <p role="status">Loading grading workspace…</p>
+    );
   const rows = session.attempts.filter(
     (a) =>
       a.status === "submitted" &&
@@ -121,7 +126,9 @@ export function GradingWorkspace() {
     <>
       <div className="page-head">
         <div>
-          <Link to={"/deliveries/" + session.delivery_id}>← Delivery</Link>
+          <Link to={"/deliveries/" + session.delivery_id + "?tab=grading"}>
+            ← Delivery
+          </Link>
           <h1>{session.title}</h1>
           <p>
             Grading ·{" "}

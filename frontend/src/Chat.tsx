@@ -71,7 +71,11 @@ export function ChatHistory({
           Load older messages
         </button>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p className="notice error" role="alert">
+          {error}
+        </p>
+      )}
       {!messages.some((m) => !m.deleted) && (
         <p className="muted">No messages yet.</p>
       )}
@@ -396,7 +400,11 @@ export function StudentChat({
               </form>
             </>
           )}
-          {error && <p role="alert">{error}</p>}
+          {error && (
+            <p className="notice error" role="alert">
+              {error}
+            </p>
+          )}
           <button
             className="chat-resize"
             type="button"

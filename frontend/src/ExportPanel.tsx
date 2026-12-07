@@ -173,7 +173,7 @@ export function ExportPanel({
             </label>
           )}
           {kind === "recovery" && (
-            <p className="notice">
+            <p className="notice warning" role="status">
               These files contain recovery credentials. QR tickets remain
               one-use and expire after ten minutes when included.
             </p>

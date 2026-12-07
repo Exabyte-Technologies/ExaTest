@@ -22,6 +22,8 @@ The server withdraws that attempt's results independently of the delivery's resu
 
 ## Review and grading
 
+Open the delivery's **Grading** tab beside **Accommodations** to launch named or anonymous grading in the separate workspace. The tab also shows submitted/fully graded/needs-grading/review counts, remaining ungraded responses, withheld revised results, average/median/range, a ten-band score distribution, and question-level average points and full-credit rates. Statistics count current submitted attempts, including separate retakes, and exclude archived, reopened, and trashed work. Overall score summaries require fully graded work; question statistics include scored responses from partially graded work and display sample sizes. Use **Refresh statistics** to update on demand. A failed refresh retains the prior data and its timestamp, with a visible error. No additional background polling is added.
+
 The student Actions dialog groups Overview into identity, status, timing, and activity cards. Responses are summarized in a bounded scrolling list. Annotations are part of the response views rather than a separate tab.
 
 - **View as student & mark** opens a new teacher tab with one question at a time, locked responses, student highlights/notes, and a teacher marking panel. Student chat, timer, submit, flagging, and elimination controls are absent.

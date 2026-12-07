@@ -92,7 +92,11 @@ function MessageForm({
         />
       </label>
       <button disabled={busy || !value.trim()}>Send</button>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p className="notice error" role="alert">
+          {error}
+        </p>
+      )}
     </form>
   );
 }
@@ -325,8 +329,16 @@ export function TeacherProctor({
   return (
     <section className="proctor-panel" aria-label="Live proctor controls">
       <h2>Live proctor controls</h2>
-      {pollError && <p role="status">Live updates interrupted. {pollError}</p>}
-      {actionError && <p role="alert">{actionError}</p>}
+      {pollError && (
+        <p className="notice warning" role="status">
+          Live updates interrupted. {pollError}
+        </p>
+      )}
+      {actionError && (
+        <p className="notice error" role="alert">
+          {actionError}
+        </p>
+      )}
       {busy && <BusyOverlay label="Updating exam controls…" />}
       <div className="proctor-counts" aria-label="Class progress">
         {(

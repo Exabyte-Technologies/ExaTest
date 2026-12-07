@@ -111,7 +111,7 @@ export function RosterCredentialTools({
             Existing passwords cannot be recovered. Generate replacements for
             selected students, then print or export their new logins.
           </p>
-          <p className="notice">
+          <p className="notice warning" role="status">
             These accounts may be shared with other teachers. Replacement
             passwords affect every roster using them.
           </p>

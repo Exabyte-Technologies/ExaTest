@@ -186,7 +186,11 @@ export function StudentAttempts({
           </>
         )}
       </div>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p className="notice error" role="alert">
+          {error}
+        </p>
+      )}
       {!visible.length ? (
         <p>
           {trash
@@ -644,7 +648,7 @@ function StudentActionDialog({
         </div>
         <section className="student-command-panel">
           {action === "reopen" && (
-            <p className="notice">
+            <p className="notice warning" role="status">
               This preserves the submitted work in history, withdraws this
               student's results, and saves the attempt for teacher release.
               Assign remaining time. Previously seen answer keys cannot be
@@ -820,7 +824,11 @@ function StudentActionDialog({
               ))}
             </ul>
           )}
-          {error && <p role="alert">{error}</p>}
+          {error && (
+            <p className="notice error" role="alert">
+              {error}
+            </p>
+          )}
         </section>
         {busy && <BusyOverlay label="Applying student action…" />}
       </div>

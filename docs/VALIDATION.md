@@ -1,5 +1,15 @@
 # Validation and release gates
 
+## Delivery layout, semantic alerts, and grading statistics — 2026-12-07
+
+- All **58 frontend tests passed**, including the existing transport, adaptive refresh, QR, drawing, editor and compatibility checks. New cases cover retakes, Trash/history/reopened exclusions, partial and missing grades, zero and boundary scores, score-bin integrity, empty datasets, per-question sample sizes, retained statistics on refresh failure, and semantic alert classes/icons/roles. TypeScript and the production build passed.
+- All **133 backend tests passed on PostgreSQL 17**. HTTP smoke checks passed for seven question types and Automatic/Strict synthetic SEB proofs. The real grading/history/report integration also passed for archived and anonymous PDFs, individual-PDF ZIPs, score CSVs, and recovery cards. Backend schemas and public APIs are unchanged.
+- Native Chrome checks verified the new Grading tab, both launch modes, score summaries, question statistics, and desktop/390px layouts. An offline refresh retained the prior statistics and timestamp, showed an error, and recovered on a successful refresh. The browser's network mode was restored. Mobile testing found and fixed grid overflow and a global table rule hiding analytical column headers.
+- Browser checks verified green account-save success, red server-validation failure, and recovery to success; student entry/recovery controls, exam/chat controls, review and confirmed submission, and spaced code-copy/QR/email actions. Existing compact chat tabs, question navigation and editor controls retain their grouping. A final gap was added above the recovery form's Back button.
+- A recovery-email UI attempt was initially rejected by automatic approval review. A read-only runtime check then confirmed `django.core.mail.backends.console.EmailBackend`; the approved retry exercised only that local console backend and verified the green success notice. No email was delivered externally. Success/error presentation is separated in source and shared notice rendering is covered by automated tests. No real SMTP or native SEB/device pass is claimed.
+
+Statistics use existing owner-only delivery data and refresh only on explicit request. The 200-student capacity figures below are prior measurements, not a new load run for this presentation change.
+
 ## Student access, teacher review, grading, and reports — 2026-12-06
 
 - All **133 backend tests passed on PostgreSQL 17**. SQLite ran the same suite with two PostgreSQL-only tests skipped. No migration drift was detected. Coverage includes account verification and session invalidation, shared password resets, reopening/history/revised-result release, locked owner-only review, anonymous sessions, grading conflicts and marking validation, exit-state checks, QR recovery, export permissions/expiry/cancellation/retry, and stale worker recovery.

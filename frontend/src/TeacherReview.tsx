@@ -6,6 +6,7 @@ import { BusyOverlay } from "./BusyOverlay";
 import { RichContent } from "./EssayEditor";
 import { MarkingSurface } from "./MarkingSurface";
 import { newId } from "./compatibility";
+import { Notice } from "./Notice";
 import {
   questionNames,
   type Attempt,
@@ -526,7 +527,12 @@ export function TeacherReview({
       setBusy(false);
     }
   }
-  if (!a) return <p role="status">{error || "Loading response…"}</p>;
+  if (!a)
+    return error ? (
+      <Notice>{error}</Notice>
+    ) : (
+      <p role="status">Loading response…</p>
+    );
   const questionIndex = questionId
     ? Math.max(
         0,
@@ -605,7 +611,7 @@ export function TeacherReview({
         </div>
       </header>
       {!enabled && (
-        <p className="notice">
+        <p className="notice info" role="status">
           {a.historical
             ? "This archived submission is preserved read-only."
             : "This attempt has not been submitted. You are viewing its last server-saved answers."}
