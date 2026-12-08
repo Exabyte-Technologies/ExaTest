@@ -2,7 +2,7 @@
 
 ## Services and configuration
 
-`proxy` serves the React build and documentation over internal HTTP port 80; the upstream reverse proxy provides HTTPS through the existing external `npm` network. `web` runs four Gunicorn workers with four threads each; `worker` finalizes deadlines; `export-worker` renders reports and cleans expired exports; `media-worker` inspects files, normalizes recordings and produces PDF previews; `code-worker` forwards bounded jobs to the separate runner; `db` is PostgreSQL; `migrate` applies schema migrations before startup.
+`proxy` serves the React build and documentation over internal HTTP port 80; the upstream reverse proxy provides HTTPS through the existing external `npm` network. `web` runs four Gunicorn workers with four threads each; `worker` finalizes deadlines; `export-worker` renders reports and cleans expired exports; `media-worker` inspects files, normalizes recordings and produces PDF previews; `code-worker` forwards bounded jobs to the bundled isolated runner; `runner-init` creates persistent private credentials; `runner-api` provides the authenticated language/execution API; `runner-worker` runs Isolate; `runner-db` and `runner-redis` store its private state; `db` is PostgreSQL; `migrate` applies schema migrations before startup.
 
 Required production settings are in `.env.example`. Keep `.env` out of version control. `PUBLIC_ORIGIN` is immutable for an existing SEB delivery: changing it requires new deliveries/configurations (and new Browser Exam Keys in Strict mode). Do not put an extra reverse proxy in front without reviewing forwarded-host/protocol handling. The app trusts `X-Real-IP` only with `TRUST_PROXY=1`, set by Compose, and only the internal app network should reach Gunicorn.
 
@@ -82,4 +82,14 @@ This briefly stops the local preview to take a coherent database/media backup, r
 
 ## Expanded question services
 
-See [question service operations](guides/question-services.md) for protected storage, per-question/attempt limits, queued validation, stale jobs and runtime pinning. The optional coding runner belongs on a separate Linux VM with its own credentials, database and internal worker network; follow `deploy/runner/README.md`. Native capture/editor/file/PDF acceptance is recorded separately in [SEB acceptance](SEB-ACCEPTANCE.md).
+See [question service operations](guides/question-services.md) for protected storage, per-question/attempt limits, queued validation, stale jobs and runtime pinning. The main Compose deployment includes the coding runner and automatic credentials. Its API has no published port and only web/code-worker join its private client network. The sandbox container requires privileged namespace/cgroup operations on Linux cgroup v2; keep the Docker host dedicated to ExaTest. A separate runner VM remains an option for stronger host separation; follow `deploy/runner/README.md`. Native capture/editor/file/PDF acceptance is recorded separately in [SEB acceptance](SEB-ACCEPTANCE.md).
+
+## Bundled runner deployment
+
+A normal `docker compose up -d --build` starts all 13 services. No separate runner stack or manually copied key is needed. `runner-init` and `migrate` exit successfully after initialization; this is expected. Web/code forwarding wait for the authenticated runner API health check. Runner first startup includes its own database migration and runtime catalog seed, so it can take several minutes.
+
+Keep `runner-config`, `runner-client` and `runner-postgres` volumes together in backups. The generated authentication, database and Redis credentials are stable across redeployments. Initialization repairs missing derived files from its saved credential state; it refuses to silently replace missing/corrupt credential state for an existing database. Never delete only the configuration volume to reset a password. For disaster recovery, stop the runner services, restore all three matching volumes, then start them. Redis queues are transient.
+
+CPU defaults are one CPU for the runner API, runner worker and media worker, compatible with one-vCPU hosts. Limits are caps rather than reserved CPUs. Configure `RUNNER_CONCURRENCY` (default 1), `RUNNER_API_CPUS`, `RUNNER_API_MEMORY`, `RUNNER_WORKER_CPUS`, `RUNNER_WORKER_MEMORY`, `MEDIA_WORKER_CPUS` and `MEDIA_WORKER_MEMORY` for the actual server. Concurrency and memory must be sized/tested for the languages and number of students; deployment success does not establish classroom capacity.
+
+To use an external authenticated runner, set both `CODE_RUNNER_URL` and `CODE_RUNNER_TOKEN`; these override managed client settings. The bundled containers still start in the standard stack. The sandbox worker never mounts application source, application database/media, the Docker socket or the host filesystem.

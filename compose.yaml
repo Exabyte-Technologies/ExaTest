@@ -5,7 +5,7 @@ x-app: &app
   build:
     context: .
     target: app
-  environment:
+  environment: &app-environment
     DOMAIN: ${DOMAIN:?Required}
     PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Required}
     ALLOWED_HOSTS: ${ALLOWED_HOSTS:?Required}
@@ -26,7 +26,7 @@ x-app: &app
 
     DEBUG: "0"
     TRUST_PROXY: "1"
-    CODE_RUNNER_URL: ${CODE_RUNNER_URL:-}
+    CODE_RUNNER_URL: ${CODE_RUNNER_URL:-http://runner-api:2358}
     CODE_RUNNER_TOKEN: ${CODE_RUNNER_TOKEN:-}
     CODE_RUNNER_LANGUAGES: ${CODE_RUNNER_LANGUAGES:-}
     CODE_RUNNER_MEMORY_KB: ${CODE_RUNNER_MEMORY_KB:-512000}
@@ -41,6 +41,31 @@ x-app: &app
   restart: unless-stopped
   networks:
     - backend
+
+x-code-client: &code-client
+  <<: *app
+  environment:
+    <<: *app-environment
+    CODE_RUNNER_TOKEN_FILE: /run/exatest-runner-client/token
+  volumes:
+    - media:/app/media
+    - runner-client:/run/exatest-runner-client:ro
+  networks: [backend, runner-client]
+
+x-runner: &runner
+  image: ${RUNNER_IMAGE:-exatest-managed-runner:1.13.1-isolate2.7}
+  platform: linux/amd64
+  build:
+    context: ./deploy/runner
+  volumes:
+    - runner-config:/run/exatest-runner:ro
+  restart: unless-stopped
+  networks: [runner-backend]
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "2"
 
 services:
   db:
@@ -73,11 +98,13 @@ services:
         condition: service_healthy
 
   web:
-    <<: *app
+    <<: *code-client
     container_name: exatest-web
     depends_on:
       migrate:
         condition: service_completed_successfully
+      runner-api:
+        condition: service_healthy
     expose:
       - "8000"
     healthcheck:
@@ -129,19 +156,110 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     pids_limit: 128
-    mem_limit: 1g
-    cpus: 1
+    mem_limit: ${MEDIA_WORKER_MEMORY:-1g}
+    cpus: ${MEDIA_WORKER_CPUS:-1}
     read_only: true
     tmpfs:
       - /tmp:size=512m,mode=1777
 
   code-worker:
-    <<: *app
+    <<: *code-client
     container_name: exatest-code-worker
     command: ["python", "manage.py", "process_code_runs", "--loop"]
     depends_on:
       migrate:
         condition: service_completed_successfully
+      runner-api:
+        condition: service_healthy
+      runner-worker:
+        condition: service_started
+
+  runner-init:
+    build:
+      context: .
+      target: runner-init
+    environment:
+      RUNNER_CONCURRENCY: ${RUNNER_CONCURRENCY:-1}
+    volumes:
+      - runner-config:/runner/config
+      - runner-client:/runner/client
+    network_mode: none
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  runner-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: judge0
+      POSTGRES_USER: judge0
+      POSTGRES_PASSWORD_FILE: /run/exatest-runner/database-password
+    volumes:
+      - runner-postgres:/var/lib/postgresql/data
+      - runner-config:/run/exatest-runner:ro
+    depends_on:
+      runner-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U judge0 -d judge0"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+    networks: [runner-backend]
+
+  runner-redis:
+    image: redis:7.2-alpine
+    command: ["redis-server", "/run/exatest-runner/redis.conf"]
+    volumes:
+      - runner-config:/run/exatest-runner:ro
+    depends_on:
+      runner-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$(cat /run/exatest-runner/redis-password) redis-cli --no-auth-warning ping | grep -qx PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+    networks: [runner-backend]
+
+  runner-api:
+    <<: *runner
+    networks: [runner-backend, runner-client]
+    depends_on:
+      runner-db:
+        condition: service_healthy
+      runner-redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/exatest-runner-healthcheck.sh"]
+      interval: 10s
+      timeout: 8s
+      start_period: 120s
+      retries: 30
+    mem_limit: ${RUNNER_API_MEMORY:-768m}
+    cpus: ${RUNNER_API_CPUS:-1}
+
+  runner-worker:
+    <<: *runner
+    command: ["/api/scripts/workers"]
+    environment:
+      EXATEST_RUNNER_WORKER: "1"
+    depends_on:
+      runner-api:
+        condition: service_healthy
+    # Isolate needs namespace/mount/cgroup operations in this private container.
+    # No application files, database, Docker socket or host filesystem are mounted.
+    privileged: true
+    cgroup: private
+    tmpfs:
+      - /var/local/lib/isolate:size=512m,mode=755,nosuid,nodev
+    mem_limit: ${RUNNER_WORKER_MEMORY:-1g}
+    cpus: ${RUNNER_WORKER_CPUS:-1}
 
   proxy:
     build:
@@ -164,10 +282,18 @@ services:
 volumes:
   postgres:
   media:
+  runner-config:
+  runner-client:
+  runner-postgres:
 
 networks:
   backend:
     driver: bridge
+
+  runner-backend:
+    internal: true
+  runner-client:
+    internal: true
 
   npm:
     external: true

@@ -29,7 +29,7 @@ def command(*args, capture=False):
     ).stdout
 
 
-def compose_config(*files):
+def compose_config(*files, environment=None):
     # Never read installation secrets or use the user's current Docker context's
     # Compose services. The example env plus explicit dummy values only resolve
     # the source configuration, which is kept in memory and never logged.
@@ -40,6 +40,7 @@ def compose_config(*files):
         "POSTGRES_PASSWORD": "docs-check-only", "SMTP_PASSWORD": "docs-check-only",
         "FROM_EMAIL": "docs-check@example.invalid",
     })
+    env.update(environment or {})
     args = ["docker", "compose", "--env-file", str(ROOT / ".env.example")]
     for file in files:
         args.extend(["-f", str(ROOT / file)])

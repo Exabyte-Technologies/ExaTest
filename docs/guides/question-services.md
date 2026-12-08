@@ -2,9 +2,9 @@
 
 ## Upgrade and start
 
-Apply migrations 0010 and 0011 with `python backend/manage.py migrate`. Back up the database and private media together. Run the API, existing exam worker/export worker, **media worker** (`process_media --loop`) and **code forwarding worker** (`process_code_runs --loop`). The media-worker Docker target installs FFmpeg/Poppler; app containers never compile student source.
+Apply migrations 0010 and 0011 with `python backend/manage.py migrate`. Back up the database and private media together. Run the API, existing exam worker/export worker, **media worker** (`process_media --loop`) and **code forwarding worker** (`process_code_runs --loop`). The media-worker Docker target installs FFmpeg/Poppler; app containers never compile student source. `migrate` and `runner-init` are one-shot services that exit with code 0 after successful setup.
 
-The main Compose file wires `CODE_RUNNER_URL`, `CODE_RUNNER_TOKEN`, `CODE_RUNNER_LANGUAGES`, `CODE_RUNNER_MEMORY_KB`, `ATTEMPT_ASSET_LIMIT_MB`, `FILE_RESPONSE_LIMIT_MB`, `AUDIO_RESPONSE_LIMIT_MB`, `VIDEO_RESPONSE_LIMIT_MB` and `RECORDING_LIMIT_SECONDS` to application services. The runner has its own Compose project and database. Generate its private configuration with `deploy/runner/init.py`; generated secrets are ignored by Git. See `deploy/runner/README.md` for Linux prerequisites, network placement and verification commands.
+The main Compose file wires `CODE_RUNNER_URL`, `CODE_RUNNER_TOKEN`, `CODE_RUNNER_LANGUAGES`, `CODE_RUNNER_MEMORY_KB`, `ATTEMPT_ASSET_LIMIT_MB`, `FILE_RESPONSE_LIMIT_MB`, `AUDIO_RESPONSE_LIMIT_MB`, `VIDEO_RESPONSE_LIMIT_MB` and `RECORDING_LIMIT_SECONDS` to application services. The main Compose deployment also starts `runner-init`, `runner-api`, `runner-worker`, `runner-db` and `runner-redis`. Credentials are generated automatically in private persistent volumes and reused across updates; there is no public runner port. Leave URL/token blank for automatic setup. Set both explicitly only for an external runner. See `deploy/runner/README.md` for Linux prerequisites, network placement and verification commands.
 
 ## Data and states
 
@@ -31,3 +31,9 @@ Code runs persist source/hash, pinned language, control revision, state and boun
 Run the full backend/frontend suites, docs/proxy checks and real audio/video/PDF processing. Run actual sandbox probes for success, compile/runtime failure, CPU/wall/memory/output limits, blocked network and private filesystem isolation. Browser checks do not prove native SEB capture, editor frames, file selection or exit behavior on Windows/macOS/iPadOS. Record those results separately in [SEB acceptance](../SEB-ACCEPTANCE.md).
 
 Per-question installation caps may lower the classroom maxima. Publishing validates these caps; teachers should lower the corresponding question settings when an operator sets a lower ceiling. Existing snapshots remain immutable, but uploads/processing still enforce the operator ceiling. Smaller whole-attempt quotas include previously acknowledged attempts at replacement uploads.
+
+## Bundled runner resources and recovery
+
+The bundled API and sandbox worker default to one CPU each, with one concurrent execution. Configure `RUNNER_CONCURRENCY`, `RUNNER_API_CPUS`, `RUNNER_API_MEMORY`, `RUNNER_WORKER_CPUS` and `RUNNER_WORKER_MEMORY` to match the Docker host. Media caps use `MEDIA_WORKER_CPUS`/`MEDIA_WORKER_MEMORY`. A one-vCPU host can start the stack; class capacity depends on memory, chosen runtimes and load testing. Linux cgroup v2 and privileged sandbox support are required.
+
+Back up `runner-config`, `runner-client` and `runner-postgres` together while runner services are stopped. `runner-init` preserves credentials on redeploy and repairs derived files; it refuses unsafe automatic password rotation if credential state is lost. Do not delete only a runner configuration volume. Authenticated API health must pass before web/code-worker startup; first startup can take several minutes for Judge0 database setup.

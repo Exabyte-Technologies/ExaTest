@@ -14,7 +14,8 @@ COPY --from=sandbox /build/isolate/isolate /usr/local/bin/isolate
 COPY vendor/isolate/ /usr/local/share/exatest-runner/isolate-source/
 COPY isolate.conf /usr/local/etc/isolate
 COPY entrypoint.sh /exatest-runner-entrypoint.sh
-RUN chmod 4755 /usr/local/bin/isolate && chmod 755 /exatest-runner-entrypoint.sh && \
+COPY healthcheck.sh /exatest-runner-healthcheck.sh
+RUN chmod 4755 /usr/local/bin/isolate && chmod 755 /exatest-runner-entrypoint.sh /exatest-runner-healthcheck.sh && \
     mkdir -p /var/local/lib/isolate /run/isolate/locks && \
     sed -i 's/--no-cg-timing//g; s/--cg-timing//g' /api/app/jobs/isolate_job.rb && \
     sed -i 's@export | sudo tee /api/environment@export | sudo tee /api/environment >/dev/null@g' /api/scripts/server /api/scripts/workers

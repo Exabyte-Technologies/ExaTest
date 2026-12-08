@@ -129,7 +129,13 @@ def languages(request):
         result = language_catalog()
         return Response({"languages": result, "ready": True})
     except ValidationError as error:
-        return Response({"languages": [], "ready": False, "detail": str(error.detail)})
+        detail = error.detail
+        message = (
+            " ".join(str(item) for item in detail)
+            if isinstance(detail, list)
+            else str(detail)
+        )
+        return Response({"languages": [], "ready": False, "detail": message})
 
 
 def rate_limit(identity):

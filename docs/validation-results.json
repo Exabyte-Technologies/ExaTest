@@ -822,5 +822,49 @@
       "tools/verify_question_exports.py",
       "tools/test_docs_proxy.py"
     ]
+  },
+  "bundled_docker_runner": {
+    "date": "2026-12-08",
+    "configuration": "Main compose.yaml includes runner-init, runner-api, runner-worker, runner-db and runner-redis; no published runner port",
+    "automatic_credentials": "Fresh deployment generated credentials; web/code-worker read a separate read-only client volume without manually configured URL/token; recreation preserved credentials and database authentication",
+    "compose_services": 13,
+    "default_concurrency": 1,
+    "default_runner_cpu_limit": 1,
+    "unit_checks": {
+      "managed_configuration_tests": 6,
+      "credential_loader_tests": 4,
+      "readable_catalog_error_regression": "passed"
+    },
+    "backend_sqlite": {
+      "tests": 189,
+      "passed": 187,
+      "skipped_postgresql_only": 2
+    },
+    "backend_postgresql": {
+      "tests": 189,
+      "passed": 185,
+      "skipped_media_tool_tests": 4,
+      "notes": "App test image lacks FFmpeg/Poppler; those tests passed in the host SQLite suite. PostgreSQL concurrency checks passed."
+    },
+    "real_integration": [
+      "Automatic initializer, database/Redis/API health ordering",
+      "Authenticated installed language catalog without manual keys",
+      "Teacher HTTP code Run returned 42",
+      "Student saved source and HTTP code Run returned 42",
+      "Initializer recreation/app restart preserved credentials and authentication",
+      "9 actual Python/C++ compilation, runtime/resource-limit and sandbox-isolation probes"
+    ],
+    "documentation": "43 pages/18 visual assets; registry checks, documentation unit tests and actual Compose-mounted proxy checks passed",
+    "build": "App, credential initializer, amd64 runner and proxy builds passed",
+    "reproduction": [
+      "tools/test_runner_config.py",
+      "tools/test_managed_runner.py",
+      "tools/test_code_runner.py"
+    ],
+    "limits": [
+      "Verification on Docker Desktop Linux; native production host/kernel and class capacity remain operator acceptance checks.",
+      "Sandbox worker requires privileged container support and Linux cgroup v2; dedicated Docker host recommended.",
+      "No live hosting deployment or Git push performed."
+    ]
   }
 }

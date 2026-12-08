@@ -676,6 +676,15 @@ class CodingEndpointTests(TestCase):
         self.version.save()
         return q
 
+    def test_missing_runner_catalog_returns_a_readable_message(self):
+        with override_settings(CODE_RUNNER_URL=""):
+            response = self.teacher.get("/api/v1/coding/languages")
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.data["ready"])
+        self.assertEqual(
+            response.data["detail"], "The installation's code runner is not configured."
+        )
+
     def test_runs_require_active_attempt_and_owner_and_output_is_hidden_on_pause(self):
         q = self.coding_question()
         a = self.attempt()

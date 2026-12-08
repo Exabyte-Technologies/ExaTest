@@ -2,7 +2,17 @@
 
 This is a separate Judge0 CE 1.13.1 service with Isolate 2.7 for Linux cgroup v2. The base Judge0 image is pinned by digest. Vendored unmodified Isolate source, license and archive checksum are recorded in [UPSTREAM.md](UPSTREAM.md). The Dockerfile records integration changes.
 
-## Production prerequisites
+## Automatic main deployment
+
+The repository's root `compose.yaml` includes the runner. Deploy the normal ExaTest stack with `docker compose up -d --build`; no extra stack, host commands or manually entered runner key is required. Leave `CODE_RUNNER_URL` and `CODE_RUNNER_TOKEN` blank. The one-shot `runner-init` creates credentials in persistent `runner-config`/`runner-client` volumes; the app mounts only the client token read-only. The API and sandbox mount no application secrets or data. Redis and runner Postgres use their generated passwords.
+
+The main runner API has no published port. Only `web` and `code-worker` join its private client network. Web/code-worker wait for its authenticated health check; initial database setup may take several minutes. `runner-init` exiting with code 0 is expected, like `migrate`.
+
+Defaults use one CPU per runner container, one concurrent job and a 1 GB worker limit. Override `RUNNER_CONCURRENCY`, `RUNNER_API_CPUS`, `RUNNER_API_MEMORY`, `RUNNER_WORKER_CPUS` and `RUNNER_WORKER_MEMORY` when sizing the installation. CPU caps can share a one-vCPU host; memory/runtime/class capacity must still be measured. Back up `runner-config`, `runner-client` and `runner-postgres` together. Initialization reuses saved credentials and will not silently reset an existing database's password.
+
+The sandbox still needs privileged namespace/mount/cgroup operations and Linux cgroup v2; use a Docker host dedicated to ExaTest. For a stronger host boundary, the separately deployed runner described below remains supported. Setting both `CODE_RUNNER_URL` and `CODE_RUNNER_TOKEN` overrides the managed client configuration; the standard Compose stack still starts its bundled containers.
+
+## Separate-host production prerequisites
 
 Use a dedicated Linux VM with cgroup v2, Docker Engine/Compose, amd64 runtime support, and sufficient RAM/disk for compiler images. Keep it separate from the ExaTest application VM. The worker requires privileged namespace/mount/cgroup operations; this privilege must be confined to the dedicated runner VM. Do not mount the host root, Docker socket, ExaTest source, media, application database or secrets into the runner. Never disable Isolate, cgroups or network isolation to make a job pass.
 
@@ -26,6 +36,20 @@ Set the app's `CODE_RUNNER_URL` to the private API origin and `CODE_RUNNER_TOKEN
 Configuration disables student network, compiler/command overrides, callbacks, additional archives and batch/wait/delete endpoints. The application independently sends fixed bounded job parameters. Individual runtime versions remain pinned in published questions; changing an installed runtime requires a new validated definition.
 
 ## Verify before enabling
+
+For the bundled deployment, these commands build disposable verification images and exercise the main Compose wiring without reading the installation `.env` or changing its services:
+
+```sh
+python3 tools/test_runner_config.py
+docker build --target runner-init -t exatest-managed-runner-init-check .
+docker build --target app -t exatest-managed-app-check .
+docker build --platform linux/amd64 -t exatest-managed-runner:1.13.1-isolate2.7 deploy/runner
+python3 tools/test_managed_runner.py
+```
+
+The integration check starts an owned local project, verifies authenticated language discovery and teacher/student HTTP Runs, recreates the initializer and restarts clients to verify credential persistence, then performs real resource/isolation probes. Its temporary services/volumes are removed afterward. `--keep` preserves only that owned test project for diagnosis.
+
+For the separate-host deployment, use:
 
 ```sh
 python3 tools/test_code_runner.py --config deploy/runner/judge0.conf

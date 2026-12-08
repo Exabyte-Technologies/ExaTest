@@ -24,7 +24,7 @@ A Docker-hosted testing platform for teachers and students. Built with React, Ty
 
 Expanded exam tools include bulk student actions, recoverable response Trash, teacher-released saved attempts with six-digit reentry, untimed accommodations, rich essays, highlights/notes, an option eliminator, line reader, configurable timer visibility, and separate receipt/results screens. See [exam tools and attempt management](docs/EXAM-TOOLS.md).
 
-The expanded system includes resumable checksummed media uploads, compatible PDF/playback processing, and an optional isolated coding runner. Start with [question guides](docs/guides/questions.md), [question service operations](docs/guides/question-services.md) and the [runner setup](deploy/runner/README.md). Further ideas are in [the roadmap](docs/ROADMAP.md).
+The expanded system includes resumable checksummed media uploads, compatible PDF/playback processing, and an isolated coding runner included in the Docker deployment. Start with [question guides](docs/guides/questions.md), [question service operations](docs/guides/question-services.md) and the [runner setup](deploy/runner/README.md). Further ideas are in [the roadmap](docs/ROADMAP.md).
 
 ## Documentation
 
@@ -91,7 +91,7 @@ docker compose exec web python manage.py bootstrap_admin admin@your-school.edu
 
 The base Compose configuration connects the internal HTTP proxy on port 80 to the existing external `npm` network. Configure your upstream reverse proxy to provide HTTPS and forward to `exatest-proxy:80`, preserving `X-Forwarded-Proto` and `X-Real-IP`. A one-shot migration service must complete before web/worker startup. The bootstrap command prompts securely for an admin password; this account is verified immediately. Other teachers use open registration with email verification.
 
-Only the reverse proxy exposes ports. PostgreSQL and question media use persistent Docker volumes. The worker finalizes expired attempts every five seconds; request handling also checks deadlines. The core app needs no Redis, external AI or ChatGPT account. The optional separate Judge0 runner includes its own Redis/PostgreSQL; configure it before enabling coding Run.
+Only the reverse proxy exposes ports. PostgreSQL and question media use persistent Docker volumes. The worker finalizes expired attempts every five seconds; request handling also checks deadlines. No external AI or ChatGPT account is needed. The same Compose deployment now starts Judge0, its sandbox worker and private Redis/PostgreSQL automatically. A one-shot `runner-init` generates persistent credentials, and the app reads its token from a read-only volume. Leave `CODE_RUNNER_URL` and `CODE_RUNNER_TOKEN` blank to use this bundled runner. See [runner operation](deploy/runner/README.md).
 
 Full [operations and backup instructions](docs/OPERATIONS.md), [SEB setup](docs/SEB.md), [API overview](docs/API.md), and [validation checklist](docs/VALIDATION.md) are included.
 

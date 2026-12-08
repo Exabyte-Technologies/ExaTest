@@ -13,6 +13,11 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
+FROM python:3.13-slim AS runner-init
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+COPY deploy/runner/init.py /initialize.py
+CMD ["python", "/initialize.py", "--managed", "--directory", "/runner/config", "--client-directory", "/runner/client"]
+
 FROM python-base AS report-base
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
 RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 fonts-noto-cjk && python -m playwright install --with-deps chromium && rm -rf /var/lib/apt/lists/*

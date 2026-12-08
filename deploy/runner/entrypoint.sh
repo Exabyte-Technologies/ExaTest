@@ -1,5 +1,9 @@
 #!/bin/bash
 set -euo pipefail
+if [[ -f /run/exatest-runner/judge0.conf ]]; then
+    cp /run/exatest-runner/judge0.conf /judge0.conf
+    chmod 444 /judge0.conf
+fi
 if [[ "${EXATEST_RUNNER_WORKER:-0}" == "1" ]]; then
     if [[ ! -e /sys/fs/cgroup/cgroup.controllers ]]; then
         echo 'ExaTest runner requires Linux cgroup v2. No program was executed.' >&2
