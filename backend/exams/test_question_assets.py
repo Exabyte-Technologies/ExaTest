@@ -15,6 +15,7 @@ from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 from pypdf import PdfWriter
 from rest_framework.test import APIClient
+from rest_framework.exceptions import ValidationError
 
 from . import coding
 from .models import Attempt, AuthorAsset, CodeRun, ResponseAsset
@@ -684,6 +685,146 @@ class CodingEndpointTests(TestCase):
         self.assertEqual(
             response.data["detail"], "The installation's code runner is not configured."
         )
+
+    def test_managed_credentials_can_appear_after_core_startup(self):
+        with TemporaryDirectory() as directory:
+            file = Path(directory) / "token"
+            with override_settings(
+                CODE_RUNNER_ENABLED=True,
+                CODE_RUNNER_URL="http://runner.test:2358",
+                CODE_RUNNER_TOKEN="",
+                CODE_RUNNER_TOKEN_FILE=str(file),
+            ), patch("exams.coding.urlopen") as opened:
+                waiting = self.teacher.get("/api/v1/coding/languages")
+                self.assertFalse(waiting.data["ready"])
+                opened.assert_not_called()
+                file.write_text("managed-late-token\n")
+                opened.return_value.__enter__.return_value.read.return_value = b"[]"
+                available = self.teacher.get("/api/v1/coding/languages")
+                self.assertTrue(available.data["ready"])
+                self.assertEqual(
+                    opened.call_args.args[0].get_header("X-auth-token"),
+                    "managed-late-token",
+                )
+
+    @override_settings(CODE_RUNNER_ENABLED=False)
+    def test_disabled_execution_keeps_editor_catalog_and_delivery_publishing_offline(
+        self,
+    ):
+        q = self.coding_question()
+        self.test.questions = [q]
+        self.test.save()
+        with patch(
+            "exams.coding.urlopen",
+            side_effect=AssertionError("Runner must not be contacted"),
+        ):
+            catalog = self.teacher.get("/api/v1/coding/languages")
+            self.assertFalse(catalog.data["ready"])
+            self.assertFalse(catalog.data["execution_enabled"])
+            self.assertGreater(len(catalog.data["languages"]), 20)
+            self.assertTrue(
+                any(
+                    language["name"] == "Python"
+                    for language in catalog.data["languages"]
+                )
+            )
+            response = self.post(
+                "/deliveries",
+                {
+                    "test_id": self.test.pk,
+                    "title": "Offline coding",
+                    "entry_mode": "name",
+                    "seb_required": False,
+                },
+                self.teacher,
+            )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertFalse(
+            self.client.get("/api/v1/session").data["code_execution_enabled"]
+        )
+
+    @override_settings(CODE_RUNNER_ENABLED=False)
+    def test_disabled_runs_are_rejected_but_source_submits_and_can_be_marked(self):
+        q = self.coding_question()
+        a = self.attempt()
+        with patch(
+            "exams.coding.urlopen",
+            side_effect=AssertionError("Runner must not be contacted"),
+        ):
+            for path, client, data in [
+                (
+                    f"/attempts/{a['id']}/code-runs",
+                    self.client,
+                    {
+                        "question_id": q["id"],
+                        "source": "print(42)",
+                        "control_revision": 0,
+                    },
+                ),
+                (
+                    f"/tests/{self.test.pk}/code-runs",
+                    self.teacher,
+                    {"question": q, "source": "print(42)"},
+                ),
+            ]:
+                response = self.post(path, data, client)
+                self.assertEqual(response.status_code, 400, response.data)
+                self.assertIn("disabled", str(response.data))
+            self.assertFalse(CodeRun.objects.exists())
+            source = {q["id"]: {"kind": "coding", "source": "print(42)"}}
+            saved = self.post(
+                f"/attempts/{a['id']}/save",
+                {"revision": a["revision"], "control_revision": 0, "answers": source},
+            )
+            self.assertEqual(saved.status_code, 200, saved.data)
+            submitted = self.post(
+                f"/attempts/{a['id']}/submit",
+                {
+                    "revision": saved.data["revision"],
+                    "control_revision": 0,
+                    "answers": source,
+                },
+            )
+            self.assertEqual(submitted.status_code, 200, submitted.data)
+            marked = self.teacher.patch(
+                f"/api/v1/attempts/{a['id']}/manage",
+                {
+                    "grades": {
+                        q["id"]: {
+                            "score": q["points"],
+                            "feedback": "Teacher reviewed source",
+                        }
+                    }
+                },
+                format="json",
+            )
+            self.assertEqual(marked.status_code, 200, marked.data)
+            self.assertEqual(Attempt.objects.get(pk=a["id"]).answers, source)
+
+    @override_settings(CODE_RUNNER_ENABLED=False)
+    def test_disabled_worker_and_status_cannot_execute_or_reveal_stale_output(self):
+        q = self.coding_question()
+        run = CodeRun.objects.create(
+            teacher=self.owner,
+            question_id=q["id"],
+            language=q["config"]["language"],
+            source="print(42)",
+            source_hash="a" * 64,
+            state="queued",
+            result={"stdout": "old output"},
+        )
+        with patch(
+            "exams.coding.urlopen",
+            side_effect=AssertionError("Runner must not be contacted"),
+        ):
+            call_command("process_code_runs", "--loop", stdout=io.StringIO())
+            with self.assertRaisesMessage(ValidationError, "disabled"):
+                coding.process_run(run)
+        run.refresh_from_db()
+        self.assertEqual(run.state, "queued")
+        response = self.teacher.get(f"/api/v1/code-runs/{run.pk}")
+        self.assertEqual(response.data["state"], "disabled")
+        self.assertNotIn("stdout", response.data)
 
     def test_runs_require_active_attempt_and_owner_and_output_is_hidden_on_pause(self):
         q = self.coding_question()

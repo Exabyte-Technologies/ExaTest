@@ -2,10 +2,29 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from django.core.exceptions import ImproperlyConfigured
 from django.test import SimpleTestCase
-from config.runner_credentials import runner_token
+from config.runner_credentials import execution_enabled, runner_token
 
 
 class RunnerCredentialTests(SimpleTestCase):
+    def test_profile_switch_and_disabled_credentials_need_no_secret_volume(self):
+        for profiles, enabled in [
+            (None, True),
+            ("", False),
+            ("other", False),
+            ("code-runner", True),
+            ("other, code-runner", True),
+            ("*", True),
+        ]:
+            environment = {} if profiles is None else {"COMPOSE_PROFILES": profiles}
+            with self.subTest(profiles=profiles):
+                self.assertEqual(execution_enabled(environment), enabled)
+        self.assertEqual(
+            runner_token(
+                {"COMPOSE_PROFILES": "", "CODE_RUNNER_TOKEN_FILE": "/absent/token"}
+            ),
+            "",
+        )
+
     def test_explicit_external_token_takes_precedence(self):
         self.assertEqual(
             runner_token(

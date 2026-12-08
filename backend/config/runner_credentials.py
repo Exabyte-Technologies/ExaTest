@@ -4,7 +4,18 @@ from pathlib import Path
 from django.core.exceptions import ImproperlyConfigured
 
 
+def execution_enabled(environment):
+    # Host development keeps its previous behavior. Compose always passes this
+    # variable, including the empty value used to disable the optional services.
+    profiles = environment.get("COMPOSE_PROFILES")
+    return profiles is None or bool(
+        {"code-runner", "*"} & {p.strip() for p in profiles.split(",")}
+    )
+
+
 def runner_token(environment):
+    if not execution_enabled(environment):
+        return ""
     explicit = environment.get("CODE_RUNNER_TOKEN", "")
     if explicit:
         return explicit

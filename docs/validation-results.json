@@ -866,5 +866,40 @@
       "Sandbox worker requires privileged container support and Linux cgroup v2; dedicated Docker host recommended.",
       "No live hosting deployment or Git push performed."
     ]
+  },
+  "optional_code_execution": {
+    "date": "2026-12-08",
+    "switch": {
+      "disabled_default": "COMPOSE_PROFILES=",
+      "enabled": "COMPOSE_PROFILES=code-runner"
+    },
+    "disabled_services": [
+      "code-worker",
+      "runner-init",
+      "runner-api",
+      "runner-worker",
+      "runner-db",
+      "runner-redis"
+    ],
+    "build_plans": "Production/local dry-run builds passed in both modes; off excludes runner image, on builds its shared image once",
+    "core_integration": "All seven core services started without runner containers or a managed token file; offline language selection, publishing, saving, submission and teacher marking passed",
+    "browser": "Built app on WebKit: Run hidden, actual code editor editable, autosave and confirmed submission passed",
+    "enabled_integration": "Actual teacher/student code Runs, credential persistence/restart and nine sandbox probes passed with code-runner profile",
+    "backend_tests": {
+      "total": 194,
+      "passed": 192,
+      "skipped_postgresql_only": 2
+    },
+    "frontend_tests": 87,
+    "documentation_tests": 2,
+    "builds": "App, proxy, media-worker and export-worker passed; no runner build required while off",
+    "migrations": "No drift or new migrations",
+    "reproduction": [
+      "tools/test_code_runner_profiles.py",
+      "tools/test_code_runner_disabled.py --browser",
+      "tools/test_managed_runner.py"
+    ],
+    "operational_note": "Stop previously running optional services once when disabling; profiles do not stop existing containers automatically. Persistent volumes are retained.",
+    "nonblocking_startup": "Core settings load successfully with execution enabled and a missing token file; the catalog recovers when the initializer later creates credentials."
   }
 }

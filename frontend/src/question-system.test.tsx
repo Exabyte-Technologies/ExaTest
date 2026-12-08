@@ -13,6 +13,7 @@ import { useState } from "react";
 import { blobBuffer } from "./compatibility";
 import { ReadOnlyResponse } from "./TeacherReview";
 import { CodeQuestion } from "./CodeQuestion";
+import { CodeExecution } from "./CodeExecution";
 import * as apiModule from "./api";
 import { AdvancedResponse, RichDropdown } from "./AdvancedResponse";
 import { AdvancedQuestionEditor } from "./AdvancedQuestionEditor";
@@ -217,6 +218,86 @@ describe("interactive structured answers", () => {
     await waitFor(() =>
       expect(screen.queryByLabelText("Run output")).toBeNull(),
     );
+  });
+  it("keeps source editing available while execution is disabled", async () => {
+    const api = vi.spyOn(apiModule, "api");
+    const q = newQuestion("coding"),
+      change = vi.fn();
+    q.config = { language: { id: 71, name: "Python", version: "3.8.1" } };
+    render(
+      <CodeExecution.Provider value={false}>
+        <CodeQuestion
+          q={q}
+          source=""
+          change={change}
+          disabled={false}
+          testId={1}
+        />
+      </CodeExecution.Provider>,
+    );
+    expect(screen.queryByRole("button", { name: "Run code" })).toBeNull();
+    expect(screen.queryByLabelText("Standard input")).toBeNull();
+    expect(screen.getByText(/Code execution is disabled/)).toBeTruthy();
+    vi.useFakeTimers();
+    // Re-render creates the compatible-editor timeout under the fake clock.
+    cleanup();
+    render(
+      <CodeExecution.Provider value={false}>
+        <CodeQuestion
+          q={q}
+          source=""
+          change={change}
+          disabled={false}
+          testId={1}
+        />
+      </CodeExecution.Provider>,
+    );
+    act(() => {
+      vi.advanceTimersByTime(10001);
+    });
+    vi.useRealTimers();
+    fireEvent.change(screen.getByLabelText("Source code (compatible editor)"), {
+      target: { value: "print(42)" },
+    });
+    expect(change).toHaveBeenCalledWith("print(42)");
+    expect(api).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("button", { name: "Reset starter code" }),
+    ).toBeTruthy();
+  });
+  it("aborts pending execution and discards output when execution is switched off", async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    vi.spyOn(apiModule, "api").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const q = newQuestion("coding");
+    q.config = { language: { id: 71, name: "Python", version: "3.8.1" } };
+    const props = {
+      q,
+      source: "print(42)",
+      change: vi.fn(),
+      disabled: false,
+      testId: 1,
+    };
+    const { rerender } = render(
+      <CodeExecution.Provider value={true}>
+        <CodeQuestion {...props} />
+      </CodeExecution.Provider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Run code" }));
+    rerender(
+      <CodeExecution.Provider value={false}>
+        <CodeQuestion {...props} />
+      </CodeExecution.Provider>,
+    );
+    await act(async () =>
+      finish({ id: first, state: "finished", stdout: "42" }),
+    );
+    expect(screen.queryByLabelText("Run output")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Run code" })).toBeNull();
   });
   it("reads binary uploads through FileReader on older WebViews", async () => {
     const blob = new Blob(["upload bytes"]);

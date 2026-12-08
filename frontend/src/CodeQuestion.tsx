@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { CodeExecution } from "./CodeExecution";
 import { Play, RotateCcw } from "lucide-react";
 import { api, sebProof } from "./api";
 import { newId } from "./compatibility";
@@ -85,8 +86,8 @@ export function CodeEditor({
             onChange={(e) => change(e.target.value)}
           />
           <small>
-            Using the compatible text editor. Saving and isolated Run remain
-            available.
+            Using the compatible text editor. Your source saves with your
+            answers.
           </small>
         </>
       ) : (
@@ -100,10 +101,7 @@ export function CodeEditor({
       )}
       {!ready && !fallback && <small role="status">Loading code editor…</small>}
       {plain && !fallback && (
-        <small>
-          Plain text highlighting for this language. Run uses the selected
-          runtime.
-        </small>
+        <small>Plain text highlighting for this language.</small>
       )}
     </div>
   );
@@ -140,6 +138,7 @@ export function CodeQuestion({
   controlRevision?: number;
   testId?: string | number;
 }) {
+  const executionEnabled = useContext(CodeExecution);
   const cfg = q.config || {},
     code = source ?? cfg.starter_code ?? "";
   const [stdin, setStdin] = useState(cfg.stdin || ""),
@@ -153,15 +152,16 @@ export function CodeQuestion({
   const context = `${q.id}:${cfg.language?.id}:${cfg.language?.version}:${controlRevision}`;
   const previousContext = useRef(context);
   useEffect(() => {
-    if (disabled || previousContext.current !== context) {
+    if (disabled || !executionEnabled || previousContext.current !== context) {
       request.current?.abort();
       setRunning(false);
       setRun(null);
+      if (!executionEnabled) setError("");
     }
     previousContext.current = context;
-  }, [disabled, context]);
+  }, [disabled, context, executionEnabled]);
   const execute = async () => {
-    if (disabled || running) return;
+    if (disabled || !executionEnabled || running) return;
     change(code);
     setError("");
     setRunning(true);
@@ -255,26 +255,30 @@ export function CodeQuestion({
       />
       {!disabled && (
         <>
-          <label>
-            Standard input
-            <textarea
-              rows={3}
-              value={stdin}
-              maxLength={16000}
-              onChange={(e) => setStdin(e.target.value)}
-              spellCheck={false}
-            />
-          </label>
+          {executionEnabled && (
+            <label>
+              Standard input
+              <textarea
+                rows={3}
+                value={stdin}
+                maxLength={16000}
+                onChange={(e) => setStdin(e.target.value)}
+                spellCheck={false}
+              />
+            </label>
+          )}
           <div className="button-row">
-            <button
-              type="button"
-              className="primary"
-              disabled={running || !cfg.language || (!attemptId && !testId)}
-              onClick={execute}
-            >
-              <Play size={16} />
-              {running ? "Running…" : "Run code"}
-            </button>
+            {executionEnabled && (
+              <button
+                type="button"
+                className="primary"
+                disabled={running || !cfg.language || (!attemptId && !testId)}
+                onClick={execute}
+              >
+                <Play size={16} />
+                {running ? "Running…" : "Run code"}
+              </button>
+            )}
             <button
               type="button"
               disabled={running}
@@ -285,7 +289,9 @@ export function CodeQuestion({
             </button>
           </div>
           <p className="code-grading-help">
-            Run checks execution. Your teacher grades the submitted source.
+            {executionEnabled
+              ? "Run checks execution. Your teacher grades the submitted source."
+              : "Code execution is disabled on this server. You can still write and submit code for teacher marking."}
           </p>
         </>
       )}

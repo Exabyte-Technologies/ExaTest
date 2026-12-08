@@ -4,13 +4,13 @@ This is a separate Judge0 CE 1.13.1 service with Isolate 2.7 for Linux cgroup v2
 
 ## Automatic main deployment
 
-The repository's root `compose.yaml` includes the runner. Deploy the normal ExaTest stack with `docker compose up -d --build`; no extra stack, host commands or manually entered runner key is required. Leave `CODE_RUNNER_URL` and `CODE_RUNNER_TOKEN` blank. The one-shot `runner-init` creates credentials in persistent `runner-config`/`runner-client` volumes; the app mounts only the client token read-only. The API and sandbox mount no application secrets or data. Redis and runner Postgres use their generated passwords.
+The repository's root `compose.yaml` includes the runner. Execution is disabled by default. Set `COMPOSE_PROFILES=code-runner` in the stack `.env`/deployment environment and deploy with `docker compose up -d --build` to enable it; no extra stack or manually entered runner key is required. Leave `COMPOSE_PROFILES` empty on smaller servers: the runner image and its six optional services are skipped while the core app starts independently. Coding answers still save and can be teacher marked. Leave `CODE_RUNNER_URL` and `CODE_RUNNER_TOKEN` blank. The one-shot `runner-init` creates credentials in persistent `runner-config`/`runner-client` volumes; the app mounts only the client token read-only. The API and sandbox mount no application secrets or data. Redis and runner Postgres use their generated passwords.
 
-The main runner API has no published port. Only `web` and `code-worker` join its private client network. Web/code-worker wait for its authenticated health check; initial database setup may take several minutes. `runner-init` exiting with code 0 is expected, like `migrate`.
+The main runner API has no published port. Only `web` and `code-worker` join its private client network. Only code-worker waits for its authenticated health check; web starts independently of the runner. Credentials are read lazily when execution is requested, so missing initialization cannot prevent the core app from starting. Initial database setup may take several minutes. `runner-init` exiting with code 0 is expected, like `migrate`.
 
 Defaults use one CPU per runner container, one concurrent job and a 1 GB worker limit. Override `RUNNER_CONCURRENCY`, `RUNNER_API_CPUS`, `RUNNER_API_MEMORY`, `RUNNER_WORKER_CPUS` and `RUNNER_WORKER_MEMORY` when sizing the installation. CPU caps can share a one-vCPU host; memory/runtime/class capacity must still be measured. Back up `runner-config`, `runner-client` and `runner-postgres` together. Initialization reuses saved credentials and will not silently reset an existing database's password.
 
-The sandbox still needs privileged namespace/mount/cgroup operations and Linux cgroup v2; use a Docker host dedicated to ExaTest. For a stronger host boundary, the separately deployed runner described below remains supported. Setting both `CODE_RUNNER_URL` and `CODE_RUNNER_TOKEN` overrides the managed client configuration; the standard Compose stack still starts its bundled containers.
+The sandbox still needs privileged namespace/mount/cgroup operations and Linux cgroup v2; use a Docker host dedicated to ExaTest. For a stronger host boundary, the separately deployed runner described below remains supported. Setting both `CODE_RUNNER_URL` and `CODE_RUNNER_TOKEN` overrides the managed client configuration; the standard Compose stack starts its bundled containers only when `COMPOSE_PROFILES=code-runner`.
 
 ## Separate-host production prerequisites
 
@@ -41,6 +41,7 @@ For the bundled deployment, these commands build disposable verification images 
 
 ```sh
 python3 tools/test_runner_config.py
+python3 tools/test_code_runner_profiles.py
 docker build --target runner-init -t exatest-managed-runner-init-check .
 docker build --target app -t exatest-managed-app-check .
 docker build --platform linux/amd64 -t exatest-managed-runner:1.13.1-isolate2.7 deploy/runner
@@ -60,3 +61,5 @@ The controlled probes cover unauthenticated denial, Python success, compiled C++
 Check worker startup for cgroup errors and run a test through ExaTest's editor as well. The app must still save source when Run is unavailable. Pause/expiry/control changes must stop new runs and hide invalidated output. Source never executes in Django or its queue worker.
 
 Stop this runner project with its exact Compose project name. For a disposable test only, `down --volumes` also removes its source/result database. Never run volume deletion against a production project. Update pinned dependencies and rerun probes as part of security maintenance; do not assume a successful old probe certifies a future host or runtime.
+
+The profile-plan check verifies both production/local configurations and uses Docker dry-run builds to prove that disabled execution excludes its heavy image and that enabled execution builds the shared runner image only once. `tools/test_code_runner_disabled.py` exercises all seven core services without a runner or token file; pass `--browser` for the built student editor/autosave/submission check. Its default verification image names are listed in `--help`.

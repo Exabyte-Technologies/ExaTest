@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2, FileText, X } from "lucide-react";
 import { api } from "./api";
+import { CodeExecution } from "./CodeExecution";
 import { newId } from "./compatibility";
 import type { Question } from "./types";
 import {
@@ -572,6 +573,7 @@ export function AdvancedQuestionEditor({
     key = q.key || {},
     mode = gradingMode(q),
     keyed = mode === "auto";
+  const executionEnabled = useContext(CodeExecution);
   const config = (patch: Partial<QuestionConfig>, nextKey = key) =>
     change({ config: { ...cfg, ...patch }, key: nextKey });
   const answerKey = (patch: QuestionKey) =>
@@ -1488,7 +1490,9 @@ export function AdvancedQuestionEditor({
             <h3>Language and starter code</h3>
             {runnerMessage && <p role="status">{runnerMessage}</p>}
             <label>
-              Language and runtime
+              {executionEnabled
+                ? "Language and runtime"
+                : "Programming language"}
               <select
                 value={cfg.language?.id || ""}
                 onChange={(e) =>
@@ -1499,7 +1503,9 @@ export function AdvancedQuestionEditor({
                   })
                 }
               >
-                <option value="">Choose a runtime</option>
+                <option value="">
+                  {executionEnabled ? "Choose a runtime" : "Choose a language"}
+                </option>
                 {languages.map((l) => (
                   <option key={l.id} value={l.id}>
                     {l.name} {l.version}

@@ -3,6 +3,7 @@ import time
 from django.core.management.base import BaseCommand
 from django.db import close_old_connections, connection, transaction
 from django.utils import timezone
+from django.conf import settings
 from rest_framework.exceptions import ValidationError
 from exams.coding import process_run
 from exams.models import CodeRun
@@ -15,6 +16,9 @@ class Command(BaseCommand):
         parser.add_argument("--loop", action="store_true")
 
     def handle(self, *args, **options):
+        if not settings.CODE_RUNNER_ENABLED:
+            self.stdout.write("Code execution is disabled; no jobs were forwarded.")
+            return
         running = True
 
         def stop(*args):

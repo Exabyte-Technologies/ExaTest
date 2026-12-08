@@ -26,6 +26,7 @@ x-app: &app
 
     DEBUG: "0"
     TRUST_PROXY: "1"
+    COMPOSE_PROFILES: ${COMPOSE_PROFILES:-}
     CODE_RUNNER_URL: ${CODE_RUNNER_URL:-http://runner-api:2358}
     CODE_RUNNER_TOKEN: ${CODE_RUNNER_TOKEN:-}
     CODE_RUNNER_LANGUAGES: ${CODE_RUNNER_LANGUAGES:-}
@@ -55,8 +56,7 @@ x-code-client: &code-client
 x-runner: &runner
   image: ${RUNNER_IMAGE:-exatest-managed-runner:1.13.1-isolate2.7}
   platform: linux/amd64
-  build:
-    context: ./deploy/runner
+  profiles: [code-runner]
   volumes:
     - runner-config:/run/exatest-runner:ro
   restart: unless-stopped
@@ -103,8 +103,6 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-      runner-api:
-        condition: service_healthy
     expose:
       - "8000"
     healthcheck:
@@ -164,6 +162,7 @@ services:
 
   code-worker:
     <<: *code-client
+    profiles: [code-runner]
     container_name: exatest-code-worker
     command: ["python", "manage.py", "process_code_runs", "--loop"]
     depends_on:
@@ -175,6 +174,7 @@ services:
         condition: service_started
 
   runner-init:
+    profiles: [code-runner]
     build:
       context: .
       target: runner-init
@@ -192,6 +192,7 @@ services:
     security_opt: ["no-new-privileges:true"]
 
   runner-db:
+    profiles: [code-runner]
     image: postgres:17-alpine
     environment:
       POSTGRES_DB: judge0
@@ -212,6 +213,7 @@ services:
     networks: [runner-backend]
 
   runner-redis:
+    profiles: [code-runner]
     image: redis:7.2-alpine
     command: ["redis-server", "/run/exatest-runner/redis.conf"]
     volumes:
@@ -229,6 +231,8 @@ services:
 
   runner-api:
     <<: *runner
+    build:
+      context: ./deploy/runner
     networks: [runner-backend, runner-client]
     depends_on:
       runner-db:
@@ -246,6 +250,8 @@ services:
 
   runner-worker:
     <<: *runner
+    # runner-api builds the shared image once before this service starts.
+    pull_policy: never
     command: ["/api/scripts/workers"]
     environment:
       EXATEST_RUNNER_WORKER: "1"

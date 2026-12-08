@@ -8,8 +8,11 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
+from pathlib import Path
 
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
+from config.runner_credentials import runner_token
 from django.core.cache import cache
 from django.db import transaction
 from django.shortcuts import get_object_or_404
@@ -25,8 +28,11 @@ from .models import CodeRun, RateBucket
 from .question_system import need, text, uid
 from .response_assets import bound_attempt, question
 
+DISABLED_MESSAGE = "Code execution is disabled on this server. You can still write and submit code for teacher marking."
+
 
 def runner_request(path, payload=None, timeout=10):
+    need(settings.CODE_RUNNER_ENABLED, DISABLED_MESSAGE)
     url = settings.CODE_RUNNER_URL
     parsed = urlsplit(url)
     need(
@@ -37,8 +43,19 @@ def runner_request(path, payload=None, timeout=10):
         "The installation's code runner is not configured.",
     )
     headers = {"Content-Type": "application/json"}
-    if settings.CODE_RUNNER_TOKEN:
-        headers["X-Auth-Token"] = settings.CODE_RUNNER_TOKEN
+    try:
+        token = runner_token(
+            {
+                "CODE_RUNNER_TOKEN": settings.CODE_RUNNER_TOKEN,
+                "CODE_RUNNER_TOKEN_FILE": settings.CODE_RUNNER_TOKEN_FILE,
+            }
+        )
+    except ImproperlyConfigured:
+        raise ValidationError(
+            "Code execution is not ready on this server. Your source is still saved."
+        ) from None
+    if token:
+        headers["X-Auth-Token"] = token
     request = Request(
         url + path,
         data=json.dumps(payload).encode() if payload is not None else None,
@@ -63,12 +80,22 @@ def language_catalog(refresh=False):
             settings.CODE_RUNNER_URL
             + settings.CODE_RUNNER_LANGUAGES
             + settings.CODE_RUNNER_TOKEN
+            + settings.CODE_RUNNER_TOKEN_FILE
+            + str(settings.CODE_RUNNER_ENABLED)
         ).encode()
     ).hexdigest()
     key = "coding-catalog:" + identity
     result = None if refresh else cache.get(key)
     if result is None:
-        raw = runner_request("/languages")
+        raw = (
+            runner_request("/languages")
+            if settings.CODE_RUNNER_ENABLED
+            else json.loads(
+                (
+                    Path(__file__).parent / "fixtures" / "runner_editor_languages.json"
+                ).read_text()
+            )
+        )
         need(
             isinstance(raw, list),
             "The code runner returned an invalid language catalog.",
@@ -111,6 +138,8 @@ def language_catalog(refresh=False):
 
 
 def require_runtime(language):
+    if not settings.CODE_RUNNER_ENABLED:
+        return
     installed = next(
         (l for l in language_catalog() if l["id"] == language.get("id")), None
     )
@@ -127,7 +156,18 @@ def languages(request):
     teacher(request)
     try:
         result = language_catalog()
-        return Response({"languages": result, "ready": True})
+        return Response(
+            {
+                "languages": result,
+                "ready": settings.CODE_RUNNER_ENABLED,
+                "execution_enabled": settings.CODE_RUNNER_ENABLED,
+                **(
+                    {"detail": DISABLED_MESSAGE}
+                    if not settings.CODE_RUNNER_ENABLED
+                    else {}
+                ),
+            }
+        )
     except ValidationError as error:
         detail = error.detail
         message = (
@@ -155,6 +195,7 @@ def rate_limit(identity):
 
 
 def create_run(q, source, stdin, *, attempt=None, teacher=None):
+    need(settings.CODE_RUNNER_ENABLED, DISABLED_MESSAGE)
     need(q and q["type"] == "coding", "Choose a coding question.")
     source = text(source, 100000)
     need(source.strip(), "Enter some code before running.")
@@ -257,6 +298,10 @@ def run_status(request, pk):
             )
     elif not request.user.is_authenticated or request.user.pk != run.teacher_id:
         raise PermissionDenied()
+    if not settings.CODE_RUNNER_ENABLED:
+        return Response(
+            {"id": str(run.pk), "state": "disabled", "detail": DISABLED_MESSAGE}
+        )
     if run.state in (
         "queued",
         "running",
@@ -269,6 +314,7 @@ def run_status(request, pk):
 
 
 def process_run(run):
+    need(settings.CODE_RUNNER_ENABLED, DISABLED_MESSAGE)
     if run.attempt_id:
         a = run.attempt
         if (

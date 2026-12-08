@@ -278,6 +278,7 @@ def session(request):
     user = request.user
     return Response(
         {
+            "code_execution_enabled": settings.CODE_RUNNER_ENABLED,
             "user": (
                 {
                     "id": user.pk,

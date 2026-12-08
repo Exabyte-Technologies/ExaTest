@@ -119,6 +119,7 @@ import {
   questionDescriptions,
 } from "./question-system";
 import { AdvancedResponse } from "./AdvancedResponse";
+import { CodeExecution } from "./CodeExecution";
 import { OptionContent, RichOptionEditor } from "./RichOption";
 import {
   AdvancedQuestionEditor,
@@ -5101,10 +5102,15 @@ class ErrorBoundary extends React.Component<
 function App() {
   const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(false);
+  const [codeExecution, setCodeExecution] = useState(true);
   const [error, setError] = useState("");
   const refresh = useCallback(async () => {
-    const r = await api<{ user: User | null }>("/session");
+    const r = await api<{
+      user: User | null;
+      code_execution_enabled?: boolean;
+    }>("/session");
     setUser(r.user);
+    setCodeExecution(r.code_execution_enabled !== false);
     setReady(true);
     setError("");
   }, []);
@@ -5132,25 +5138,30 @@ function App() {
     );
   return (
     <Session.Provider value={{ user, refresh }}>
-      <Routes>
-        <Route path="/" element={user ? <Shell /> : <PublicHome />} />
-        <Route
-          path="/login"
-          element={user ? <Navigate to="/" /> : <AuthPage />}
-        />
-        <Route path="/verify" element={<Verify />} />
-        <Route path="/account/verify-email" element={<ConfirmEmailChange />} />
-        <Route path="/reset" element={<AuthPage />} />
-        <Route path="/join/:id" element={<Join />} />
-        <Route
-          path="/take/:id/results/:attemptId"
-          element={<AttemptResultsPage />}
-        />
-        <Route path="/take/:id" element={<StudentEntry />} />
-        <Route path="/results/:id" element={<StudentResults />} />
-        <Route path="/exam-exit/:id" element={<ExamExit />} />
-        <Route path="/*" element={<Shell />} />
-      </Routes>
+      <CodeExecution.Provider value={codeExecution}>
+        <Routes>
+          <Route path="/" element={user ? <Shell /> : <PublicHome />} />
+          <Route
+            path="/login"
+            element={user ? <Navigate to="/" /> : <AuthPage />}
+          />
+          <Route path="/verify" element={<Verify />} />
+          <Route
+            path="/account/verify-email"
+            element={<ConfirmEmailChange />}
+          />
+          <Route path="/reset" element={<AuthPage />} />
+          <Route path="/join/:id" element={<Join />} />
+          <Route
+            path="/take/:id/results/:attemptId"
+            element={<AttemptResultsPage />}
+          />
+          <Route path="/take/:id" element={<StudentEntry />} />
+          <Route path="/results/:id" element={<StudentResults />} />
+          <Route path="/exam-exit/:id" element={<ExamExit />} />
+          <Route path="/*" element={<Shell />} />
+        </Routes>
+      </CodeExecution.Provider>
     </Session.Provider>
   );
 }

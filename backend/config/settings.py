@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 from django.core.exceptions import ImproperlyConfigured
-from .runner_credentials import runner_token
+from .runner_credentials import execution_enabled
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEBUG = os.environ.get("DEBUG", "0") == "1"
@@ -150,7 +150,9 @@ VIDEO_RESPONSE_LIMIT_MB = max(1, min(100, int(os.environ.get("VIDEO_RESPONSE_LIM
 RECORDING_LIMIT_SECONDS = max(1, min(300, int(os.environ.get("RECORDING_LIMIT_SECONDS", "300"))))
 AUTHOR_PDF_LIMIT = 25 * 1024 * 1024
 UPLOAD_CHUNK_LIMIT = 1024 * 1024
+CODE_RUNNER_ENABLED = execution_enabled(os.environ)
 CODE_RUNNER_URL = os.environ.get("CODE_RUNNER_URL", "").rstrip("/")
-CODE_RUNNER_TOKEN = runner_token(os.environ)
+CODE_RUNNER_TOKEN = os.environ.get("CODE_RUNNER_TOKEN", "") if CODE_RUNNER_ENABLED else ""
+CODE_RUNNER_TOKEN_FILE = os.environ.get("CODE_RUNNER_TOKEN_FILE", "") if CODE_RUNNER_ENABLED else ""
 CODE_RUNNER_LANGUAGES = os.environ.get("CODE_RUNNER_LANGUAGES", "")
 CODE_RUNNER_MEMORY_KB = max(16000, min(512000, int(os.environ.get("CODE_RUNNER_MEMORY_KB", "512000"))))

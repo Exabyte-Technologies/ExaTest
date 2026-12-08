@@ -37,6 +37,7 @@ def main():
     config = compose_config(
         "compose.yaml",
         environment={
+            "COMPOSE_PROFILES": "code-runner",
             "CODE_RUNNER_URL": "",
             "CODE_RUNNER_TOKEN": "",
             "POSTGRES_DB": "exatest",
@@ -110,7 +111,16 @@ def main():
     directory = Path(tempfile.mkdtemp(prefix=project + "-"))
     file = directory / "compose.json"
     file.write_text(json.dumps(config))
-    command = ["docker", "compose", "-p", project, "-f", str(file)]
+    command = [
+        "docker",
+        "compose",
+        "--profile",
+        "code-runner",
+        "-p",
+        project,
+        "-f",
+        str(file),
+    ]
 
     def compose(*args, capture=False):
         return subprocess.run(

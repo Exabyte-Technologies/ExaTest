@@ -82,14 +82,32 @@ This briefly stops the local preview to take a coherent database/media backup, r
 
 ## Expanded question services
 
-See [question service operations](guides/question-services.md) for protected storage, per-question/attempt limits, queued validation, stale jobs and runtime pinning. The main Compose deployment includes the coding runner and automatic credentials. Its API has no published port and only web/code-worker join its private client network. The sandbox container requires privileged namespace/cgroup operations on Linux cgroup v2; keep the Docker host dedicated to ExaTest. A separate runner VM remains an option for stronger host separation; follow `deploy/runner/README.md`. Native capture/editor/file/PDF acceptance is recorded separately in [SEB acceptance](SEB-ACCEPTANCE.md).
+See [question service operations](guides/question-services.md) for protected storage, per-question/attempt limits, queued validation, stale jobs and runtime pinning. The main Compose deployment includes an optional `code-runner` profile with automatic credentials. It is disabled by default; the web app does not depend on runner startup. Its API has no published port and only web/code-worker join its private client network. The sandbox container requires privileged namespace/cgroup operations on Linux cgroup v2; keep the Docker host dedicated to ExaTest. A separate runner VM remains an option for stronger host separation; follow `deploy/runner/README.md`. Native capture/editor/file/PDF acceptance is recorded separately in [SEB acceptance](SEB-ACCEPTANCE.md).
 
 ## Bundled runner deployment
 
-A normal `docker compose up -d --build` starts all 13 services. No separate runner stack or manually copied key is needed. `runner-init` and `migrate` exit successfully after initialization; this is expected. Web/code forwarding wait for the authenticated runner API health check. Runner first startup includes its own database migration and runtime catalog seed, so it can take several minutes.
+With `COMPOSE_PROFILES=` (the default), a normal `docker compose up -d --build` builds and starts only the seven core services. The six code-execution services are skipped entirely. To enable all 13 services, set `COMPOSE_PROFILES=code-runner` in the stack `.env`/deployment environment, then redeploy. No separate runner stack or manually copied key is needed. `runner-init` and `migrate` exit successfully after initialization; this is expected. Only the code forwarding worker waits for the authenticated runner API health check; web startup depends only on application migrations. Runner first startup includes its own database migration and runtime catalog seed, so it can take several minutes.
 
 Keep `runner-config`, `runner-client` and `runner-postgres` volumes together in backups. The generated authentication, database and Redis credentials are stable across redeployments. Initialization repairs missing derived files from its saved credential state; it refuses to silently replace missing/corrupt credential state for an existing database. Never delete only the configuration volume to reset a password. For disaster recovery, stop the runner services, restore all three matching volumes, then start them. Redis queues are transient.
 
 CPU defaults are one CPU for the runner API, runner worker and media worker, compatible with one-vCPU hosts. Limits are caps rather than reserved CPUs. Configure `RUNNER_CONCURRENCY` (default 1), `RUNNER_API_CPUS`, `RUNNER_API_MEMORY`, `RUNNER_WORKER_CPUS`, `RUNNER_WORKER_MEMORY`, `MEDIA_WORKER_CPUS` and `MEDIA_WORKER_MEMORY` for the actual server. Concurrency and memory must be sized/tested for the languages and number of students; deployment success does not establish classroom capacity.
 
-To use an external authenticated runner, set both `CODE_RUNNER_URL` and `CODE_RUNNER_TOKEN`; these override managed client settings. The bundled containers still start in the standard stack. The sandbox worker never mounts application source, application database/media, the Docker socket or the host filesystem.
+To use an external authenticated runner, set both `CODE_RUNNER_URL` and `CODE_RUNNER_TOKEN`; these override managed client settings. The bundled containers start only with `COMPOSE_PROFILES=code-runner`. The sandbox worker never mounts application source, application database/media, the Docker socket or the host filesystem.
+
+### Disable execution on a small server
+
+Set this in the environment used by Docker Compose (the stack `.env` or deployment manager), not just inside an existing container:
+
+```dotenv
+COMPOSE_PROFILES=
+```
+
+Redeploy normally. The runner image is not built/pulled, and `code-worker`, `runner-init`, `runner-api`, `runner-worker`, `runner-db` and `runner-redis` are not started. An empty/missing managed token file is ignored while disabled. Coding questions remain available for writing, autosave, submission and teacher grading; Run is hidden and server-side execution requests are rejected. The language selector uses the pinned editor catalog without contacting Judge0.
+
+If the optional services were already running, stop them once before redeploying with the empty profile:
+
+```sh
+docker compose --profile code-runner stop code-worker runner-worker runner-api runner-db runner-redis runner-init
+```
+
+Their volumes are retained for later re-enabling. To enable execution again, use `COMPOSE_PROFILES=code-runner` and redeploy. Docker's `COMPOSE_PROFILES` setting must be present before Compose resolves the stack; setting an environment value only in the web container does not control service builds.
