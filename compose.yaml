@@ -121,6 +121,10 @@ services:
       interval: 15s
       timeout: 10s
       retries: 5
+      networks:
+        default:
+        proxy-net:
+          ipv4_address: 172.23.0.3
 
   worker:
     <<: *app
@@ -307,7 +311,6 @@ networks:
   proxy-net:
     external: true
     name: proxy-net
-    ipv4_address: 172.23.0.3
 
 configs:
   caddyfile:
