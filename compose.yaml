@@ -307,6 +307,7 @@ networks:
   proxy-net:
     external: true
     name: proxy-net
+    ipv4_address: 172.23.0.3
 
 configs:
   caddyfile:
