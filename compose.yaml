@@ -282,8 +282,10 @@ services:
         condition: service_healthy
     restart: unless-stopped
     networks:
-      - backend
-      - npm
+      backend:
+      proxy-net:
+        aliases:
+          - exatest-proxy
 
 volumes:
   postgres:
@@ -298,12 +300,13 @@ networks:
 
   runner-backend:
     internal: true
+
   runner-client:
     internal: true
 
-  npm:
+  proxy-net:
     external: true
-    name: npm
+    name: proxy-net
 
 configs:
   caddyfile:
